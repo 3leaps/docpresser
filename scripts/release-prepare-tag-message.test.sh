@@ -5,7 +5,7 @@ root="$(cd "$(dirname "$0")/.." && pwd -P)"
 scratch="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/repo/scripts" "$scratch/external" "$scratch/bin"
-cp "$root/scripts/release-tag-operator.sh" "$root/scripts/release-prepare-tag-message.py" \
+cp "$root/scripts/release-tag-operator.sh" "$root/scripts/release-prepare-tag-message.py" "$root/scripts/release-guard-tag-input.sh" \
     "$root/scripts/release-guard-release-surfaces.sh" "$scratch/repo/scripts/"
 printf '1.2.3\n' > "$scratch/repo/VERSION"
 # The section is copied as written: long lines, a "#" line that is not a

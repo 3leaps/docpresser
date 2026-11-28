@@ -143,37 +143,37 @@ printf '[[{"id":7,"name":"Unrelated display name","target":"tag","enforcement":"
 cat > "$RULESET_FIXTURE" << 'JSON'
 {"name":"Unrelated display name","source_type":"Organization","source":"3leaps","target":"tag","enforcement":"active","conditions":{"ref_name":{"exclude":[],"include":["refs/tags/v*"]}},"rules":[{"type":"creation"},{"type":"deletion"},{"type":"non_fast_forward"},{"type":"update"}],"bypass_actors":[{"actor_id":null,"actor_type":"OrganizationAdmin","bypass_mode":"always"}]}
 JSON
-report="$root/scripts/release-inspect-tag-ruleset.sh"
-[[ "$("$report" v1.2.3)" == FOUND:* ]]
+report() { DOCPRESSER_RELEASE_TAG=v1.2.3 "$root/scripts/release-inspect-tag-ruleset.sh" "$@"; }
+[[ "$(report v1.2.3)" == FOUND:* ]]
 jq 'del(.bypass_actors)' "$scratch/ruleset.json" > "$scratch/hidden.json"
 export RULESET_FIXTURE="$scratch/hidden.json"
-[[ "$("$report" v1.2.3)" == UNKNOWN:* ]]
+[[ "$(report v1.2.3)" == UNKNOWN:* ]]
 export RULESET_FIXTURE="$scratch/ruleset.json"
 jq '.conditions.ref_name.exclude = ["refs/tags/v1.2.3"]' "$RULESET_FIXTURE" > "$scratch/excluded.json"
 export RULESET_FIXTURE="$scratch/excluded.json"
-[[ "$("$report" v1.2.3)" == ABSENT:* ]]
+[[ "$(report v1.2.3)" == ABSENT:* ]]
 jq '.conditions.ref_name.exclude = ["~UNSUPPORTED"]' "$scratch/ruleset.json" > "$scratch/unknown.json"
 export RULESET_FIXTURE="$scratch/unknown.json"
-[[ "$("$report" v1.2.3)" == UNKNOWN:* ]]
+[[ "$(report v1.2.3)" == UNKNOWN:* ]]
 jq '.rules = [] | .name = "Tag Publish Protection"' "$scratch/ruleset.json" > "$scratch/empty.json"
 export RULESET_FIXTURE="$scratch/empty.json"
-[[ "$("$report" v1.2.3)" == ABSENT:* ]]
+[[ "$(report v1.2.3)" == ABSENT:* ]]
 jq '.enforcement = "disabled" | .name = "Tag Publish Protection"' "$scratch/ruleset.json" > "$scratch/inactive.json"
 export RULESET_FIXTURE="$scratch/inactive.json"
-[[ "$("$report" v1.2.3)" == ABSENT:* ]]
+[[ "$(report v1.2.3)" == ABSENT:* ]]
 export RULESET_FIXTURE="$scratch/ruleset.json"
-[[ "$(GH_TEST_FAIL=1 "$report" v1.2.3)" == UNKNOWN:* ]]
+[[ "$(GH_TEST_FAIL=1 report v1.2.3)" == UNKNOWN:* ]]
 jq '.bypass_actors = [{"actor_type":"Team","bypass_mode":"always","actor_id":2}]' "$RULESET_FIXTURE" > "$scratch/team-bypass.json"
 export RULESET_FIXTURE="$scratch/team-bypass.json"
-[[ "$("$report" v1.2.3)" == *'bypass=Team:always'* ]]
+[[ "$(report v1.2.3)" == *'bypass=Team:always'* ]]
 jq 'del(.target)' "$scratch/ruleset.json" > "$scratch/incomplete.json"
 export RULESET_FIXTURE="$scratch/incomplete.json"
-[[ "$("$report" v1.2.3)" == UNKNOWN:* ]]
+[[ "$(report v1.2.3)" == UNKNOWN:* ]]
 export RULESET_FIXTURE="$scratch/ruleset.json"
 printf '[]\n' > "$RULESET_LIST"
-[[ "$("$report" v1.2.3)" == ABSENT:* ]]
+[[ "$(report v1.2.3)" == ABSENT:* ]]
 printf 'bad json\n' > "$RULESET_LIST"
-[[ "$("$report" v1.2.3)" == UNKNOWN:* ]]
+[[ "$(report v1.2.3)" == UNKNOWN:* ]]
 printf '[[{"id":7,"target":"tag","enforcement":"active"}]]\n' > "$RULESET_LIST"
 export RULESET_FIXTURE="$scratch/ruleset.json"
 git -C "$scratch/repo" tag -d v1.2.3 > /dev/null

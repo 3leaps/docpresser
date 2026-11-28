@@ -164,6 +164,10 @@ def message_dir(root: Path, tag: str) -> Path:
 
 def prepare() -> None:
     root = Path(__file__).resolve().parent.parent
+    if "RELEASE_TAG" in os.environ:
+        fail(
+            "generic RELEASE_TAG alias is forbidden; unset it and use DOCPRESSER_RELEASE_TAG"
+        )
     tag = os.environ.get("DOCPRESSER_RELEASE_TAG", "")
     if tag != f"v{(root / 'VERSION').read_text().strip()}":
         fail("release tag must match VERSION")

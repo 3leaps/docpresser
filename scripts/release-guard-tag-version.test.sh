@@ -5,7 +5,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fixture="$(mktemp -d "${TMPDIR:-/tmp}/docpresser-release-guard.XXXXXX")"
 remote="$(mktemp -d "${TMPDIR:-/tmp}/docpresser-release-remote.XXXXXX")"
-trap 'rm -rf "$fixture" "$fixture.bin" "$remote"' EXIT
+trap 'rm -rf "$fixture" "$fixture.bin" "$fixture.out" "$remote"' EXIT
 
 cp "$SCRIPT_DIR/release-guard-tag-version.sh" "$fixture/guard.sh"
 cp "$SCRIPT_DIR/release-gh.sh" "$fixture/release-gh.sh"
@@ -42,7 +42,12 @@ expect_fail() {
     fi
 }
 
-run_guard ./guard.sh > /dev/null
+# No tag is ever derived from VERSION.
+if run_guard ./guard.sh > "$fixture.out" 2>&1; then
+    echo 'expected failure without DOCPRESSER_RELEASE_TAG' >&2
+    exit 1
+fi
+grep -q 'DOCPRESSER_RELEASE_TAG is required' "$fixture.out"
 run_guard DOCPRESSER_RELEASE_TAG=v1.2.3 ./guard.sh > /dev/null
 for invalid in 1.2.3 vv1.2.3 "v1.2.3 " v1.2.3-rc.1 v1.2.3+build; do
     expect_fail run_guard DOCPRESSER_RELEASE_TAG="$invalid" ./guard.sh

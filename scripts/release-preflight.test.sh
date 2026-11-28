@@ -11,6 +11,7 @@ unset RELEASE_TAG DOCPRESSER_RELEASE_TAG
 repo="$scratch/repo"
 mkdir -p "$repo/scripts" "$repo/config/release" "$repo/docs/security" "$repo/keys" "$scratch/bin"
 cp "$root/scripts/release-preflight.sh" "$root/scripts/release-guard-release-surfaces.sh" \
+    "$root/scripts/release-guard-tag-input.sh" \
     "$root/scripts/release-github-preflight.sh" "$root/scripts/release-gh.sh" \
     "$root/scripts/release-verify-committed-anchors.sh" "$root/scripts/release-decernor.sh" \
     "$root/scripts/validate-release-anchors.sh" "$root/scripts/committed_tree.py" \
@@ -92,7 +93,12 @@ export PATH="$scratch/bin:$PATH" FIXTURE_LOG="$scratch/calls.log"
 
 run() {
     : > "$FIXTURE_LOG"
-    (cd "$repo" && "$@" ./scripts/release-preflight.sh) > "$scratch/out" 2>&1
+    (cd "$repo" && env DOCPRESSER_RELEASE_TAG=v1.2.3 "$@" ./scripts/release-preflight.sh) > "$scratch/out" 2>&1
+}
+# run_untagged: no DOCPRESSER_RELEASE_TAG at all.
+run_untagged() {
+    : > "$FIXTURE_LOG"
+    (cd "$repo" && env -u DOCPRESSER_RELEASE_TAG "$@" ./scripts/release-preflight.sh) > "$scratch/out" 2>&1
 }
 
 # Final gate passes: preflight completes and check was the terminal call.
@@ -173,5 +179,24 @@ run env FIXTURE_CHECK=pass || {
     exit 1
 }
 grep -q '^\[ok\] CHANGELOG.md section and compare links cover 1.2.3' "$scratch/out"
+
+# The tag is an explicit input: no VERSION-derived default, and the generic
+# alias is refused even when empty, before any other gate runs.
+if run_untagged env FIXTURE_CHECK=pass; then
+    echo 'error: preflight passed without DOCPRESSER_RELEASE_TAG' >&2
+    exit 1
+fi
+grep -q 'DOCPRESSER_RELEASE_TAG is required' "$scratch/out"
+[[ ! -s "$FIXTURE_LOG" ]] || {
+    echo 'error: preflight ran a gate before refusing a missing tag' >&2
+    exit 1
+}
+for alias in v1.2.3 ''; do
+    if run env RELEASE_TAG="$alias" FIXTURE_CHECK=pass; then
+        echo "error: preflight passed with RELEASE_TAG='$alias'" >&2
+        exit 1
+    fi
+    grep -q 'generic RELEASE_TAG alias is forbidden' "$scratch/out"
+done
 
 echo '[ok] preflight reaches its final gate and fails closed when it fails'
