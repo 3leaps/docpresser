@@ -9,12 +9,13 @@ trap 'rm -rf "$fixture" "$fixture.bin" "$fixture.out" "$remote"' EXIT
 
 cp "$SCRIPT_DIR/release-guard-tag-version.sh" "$fixture/guard.sh"
 cp "$SCRIPT_DIR/release-gh.sh" "$fixture/release-gh.sh"
+cp "$SCRIPT_DIR/release-guard-tag-input.sh" "$fixture/release-guard-tag-input.sh"
 printf '1.2.3\n' > "$fixture/VERSION"
 git init -q -b main "$fixture"
 git init -q --bare -b main "$remote"
 git -C "$fixture" config user.name "release guard test"
 git -C "$fixture" config user.email "noreply@example.invalid"
-git -C "$fixture" add VERSION guard.sh release-gh.sh
+git -C "$fixture" add VERSION guard.sh release-gh.sh release-guard-tag-input.sh
 git -C "$fixture" commit -qm "fixture"
 git -C "$fixture" tag -a v1.2.3 -m "fixture"
 git -C "$fixture" remote add origin https://github.com/3leaps/docpresser.git
