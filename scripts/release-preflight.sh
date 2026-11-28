@@ -2,7 +2,7 @@
 # Pre-tag gate: every check that would otherwise fail only after the signed tag
 # is pushed. Read-only; run from the exact main commit that will be tagged.
 #
-# Usage: release-preflight.sh   (DOCPRESSER_RELEASE_TAG, else v<VERSION>)
+# Usage: DOCPRESSER_RELEASE_TAG=vX.Y.Z release-preflight.sh   (no default is derived)
 set -euo pipefail
 for _git_var in $(compgen -e); do
     case "$_git_var" in
@@ -19,8 +19,11 @@ die() {
 ok() { echo "[ok] $*"; }
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$root"
+# shellcheck source=scripts/release-guard-tag-input.sh
+source "$root/scripts/release-guard-tag-input.sh"
+release_guard_tag_input || exit 1
 version="$(tr -d ' \t\r\n' < VERSION)"
-tag="${DOCPRESSER_RELEASE_TAG:-v$version}"
+tag="$DOCPRESSER_RELEASE_TAG"
 [[ "$tag" == "v$version" ]] || die "release tag $tag does not match VERSION $version"
 
 [[ -z "$(git status --porcelain)" ]] || die 'working tree is not clean'

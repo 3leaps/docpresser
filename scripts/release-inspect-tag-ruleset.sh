@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 # Read-only advisory on visible effective tag rules; never authorizes signing.
 set -euo pipefail
+# shellcheck source=scripts/release-guard-tag-input.sh
+source "$(dirname "${BASH_SOURCE[0]}")/release-guard-tag-input.sh"
+release_guard_tag_input || exit 1
 # shellcheck source=scripts/release-gh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/release-gh.sh"
 
 tag="${1:-}"
+[[ "$tag" == "$DOCPRESSER_RELEASE_TAG" ]] || {
+    echo 'error: the inspected tag must be DOCPRESSER_RELEASE_TAG' >&2
+    exit 1
+}
 if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
     echo 'UNKNOWN: canonical release tag required for tag-rule inspection'
     exit 0

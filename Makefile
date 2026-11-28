@@ -1,12 +1,12 @@
 .PHONY: all help bootstrap bootstrap-force hooks-ensure tools sync dependencies verify-dependencies version version-set version-bump-major version-bump-minor version-bump-patch
-.PHONY: check lint test driver-yamlprims-rust driver-serde-yaml-rust build install build-all package package-sign release-verify-keys verify-release-key clean fmt fmt-check check-all precommit prepush pr-final license-audit license-check license-check-test content-check
+.PHONY: check lint test driver-yamlprims-rust driver-serde-yaml-rust build install build-all clean fmt fmt-check check-all precommit prepush pr-final license-audit license-check license-check-test content-check
 .PHONY: release-check release-prepare release-build doctor validate-app-identity
 .PHONY: sync-embedded-identity verify-embedded-identity test-standalone-binary cdrl-verify test-cdrl-verify
 .PHONY: verify-toolchain
 .PHONY: release-guard-tag-name release-guard-tag-version release-guard-signing-tag release-guard-release-surfaces sync-changelog-links
 .PHONY: release-prepare-tag-message release-tag release-push-tag release-verify-tag release-verify-published-tag release-verify-remote-tag
 .PHONY: release-export-pin release-validate-pin release-insert-anchors release-github-preflight release-preflight
-.PHONY: release-tooling-test release-tag-tests release-anchors-check surface-scan surface-scan-ci surface-scan-release
+.PHONY: release-guard-tag-input release-tooling-test release-tag-tests release-anchors-check surface-scan surface-scan-ci surface-scan-release
 
 # Binary and version information
 BINARY_NAME := docpresser
@@ -183,15 +183,22 @@ release-build: build-all  ## Build release artifacts (binaries + checksums)
 # -> release-tag (local, signed, verified) -> release-push-tag ->
 # release-verify-published-tag.
 
+# The release tag is an explicit input. Every target that consumes it runs this
+# guard first: a generic RELEASE_TAG from any origin (environment, command line,
+# makefile) is refused before any side effect.
+release-guard-tag-input:  ## Guard: refuse a generic RELEASE_TAG; require canonical DOCPRESSER_RELEASE_TAG
+	$(if $(filter-out undefined,$(origin RELEASE_TAG)),$(error generic RELEASE_TAG alias is forbidden (origin: $(origin RELEASE_TAG)); use DOCPRESSER_RELEASE_TAG))
+	@./scripts/release-guard-tag-input.sh
+
 release-github-preflight:  ## Verify remote GitHub Tag Publish Protection ruleset and immutable releases
 	@./scripts/release-github-preflight.sh
 
-release-preflight:  ## Pre-tag gate: clean synced main, changelog, pins, dates, and release surface scan
+release-preflight: release-guard-tag-input  ## Pre-tag gate: clean synced main, changelog, pins, dates, and release surface scan
 	@./scripts/release-verify-committed-anchors.sh
 	@$(MAKE) surface-scan-release
 	@./scripts/release-preflight.sh
 
-release-guard-tag-name:  ## Guard: DOCPRESSER_RELEASE_TAG set and canonical vX.Y.Z (no VERSION check)
+release-guard-tag-name: release-guard-tag-input  ## Guard: DOCPRESSER_RELEASE_TAG set and canonical vX.Y.Z (no VERSION check)
 	@if [ -z "$(DOCPRESSER_RELEASE_TAG)" ]; then \
 		echo "❌ DOCPRESSER_RELEASE_TAG not set (example: DOCPRESSER_RELEASE_TAG=v$(VERSION))." >&2; \
 		exit 1; \
@@ -200,7 +207,7 @@ release-guard-tag-name:  ## Guard: DOCPRESSER_RELEASE_TAG set and canonical vX.Y
 		echo "❌ DOCPRESSER_RELEASE_TAG must be canonical vX.Y.Z" >&2; exit 1; }
 	@echo "[ok] release tag name $(DOCPRESSER_RELEASE_TAG) is canonical"
 
-release-guard-tag-version:  ## Guard: DOCPRESSER_RELEASE_TAG canonical, matches VERSION and app identity
+release-guard-tag-version: release-guard-tag-input  ## Guard: DOCPRESSER_RELEASE_TAG canonical, matches VERSION and app identity
 	@if [ -z "$(DOCPRESSER_RELEASE_TAG)" ]; then \
 		echo "❌ DOCPRESSER_RELEASE_TAG not set (example: DOCPRESSER_RELEASE_TAG=v$(VERSION))." >&2; \
 		exit 1; \
@@ -227,24 +234,24 @@ sync-changelog-links:  ## Sync CHANGELOG compare-link footers to VERSION
 # DOCPRESSER_PGP_KEY_ID (<subkey>!), DOCPRESSER_GPG_HOMEDIR and
 # DOCPRESSER_DECERNOR_BIN.
 
-release-prepare-tag-message:  ## Maintainer-only: prepare and review the external per-cut tag message
+release-prepare-tag-message: release-guard-tag-input  ## Maintainer-only: prepare and review the external per-cut tag message
 	@./scripts/release-tag-operator.sh prepare-message
 
-release-tag:  ## Maintainer-only: create and verify a local signed version tag (no push)
+release-tag: release-guard-tag-input  ## Maintainer-only: create and verify a local signed version tag (no push)
 	@./scripts/release-tag-operator.sh local-tag
 
-release-push-tag:  ## Maintainer-only: publish and verify the signed version tag
+release-push-tag: release-guard-tag-input  ## Maintainer-only: publish and verify the signed version tag
 	@./scripts/release-tag-operator.sh remote-push
 
-release-verify-tag:  ## Verify the local tag using only the committed public pin
+release-verify-tag: release-guard-tag-input  ## Verify the local tag using only the committed public pin
 	@./scripts/release-verify-tag.sh
 
 # The published-tag check installs the remote tag as the local ref only after
 # every check passes.
-release-verify-published-tag: release-guard-tag-name  ## Verify the published tag object and signature against its committed pin
+release-verify-published-tag: release-guard-tag-input release-guard-tag-name  ## Verify the published tag object and signature against its committed pin
 	@DOCPRESSER_RELEASE_TAG="$(DOCPRESSER_RELEASE_TAG)" ./scripts/release-verify-published-tag.sh
 
-release-verify-remote-tag:  ## Compare local and remote tag objects and GitHub verification
+release-verify-remote-tag: release-guard-tag-input  ## Compare local and remote tag objects and GitHub verification
 	@./scripts/release-verify-remote-tag.sh
 
 release-export-pin:  ## Maintainer-only: export the approved public key when no pin exists
@@ -325,19 +332,6 @@ build-all: verify-embedded-identity  ## Build multi-platform binaries and genera
 	@GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags="$(LDFLAGS)" -o bin/$(BINARY_NAME)-linux-arm64 ./cmd/$(BINARY_NAME)
 	@cd bin && (sha256sum * > SHA256SUMS.txt 2>/dev/null || shasum -a 256 * > SHA256SUMS.txt)
 	@echo "✓ Multi-platform binaries built in bin/"
-
-package: build-all  ## Package release archives and checksums to dist/release (no signing)
-	@BINARY_NAME=$(BINARY_NAME) ./scripts/package-artifacts.sh
-
-package-sign: build-all  ## Package release archives and sign SHA256SUMS (requires gpg, SIGN=1 optional)
-	@SIGN=1 BINARY_NAME=$(BINARY_NAME) ./scripts/package-artifacts.sh
-
-release-verify-keys:  ## Verify exported public key contains no private material (run package-sign with SIGNING_KEY_ID)
-	@./scripts/verify-public-key.sh dist/release/$(BINARY_NAME)-release-signing-key.asc
-
-# Deprecated alias (kept for one cycle).
-verify-release-key: release-verify-keys  ## Deprecated: use release-verify-keys
-	@echo "⚠️  verify-release-key is deprecated; use make release-verify-keys" >&2
 
 test: verify-embedded-identity  ## Run all tests
 	@echo "Running test suite..."
