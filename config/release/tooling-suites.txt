@@ -1,5 +1,7 @@
 license-check
+release-ci-verify-tag
 release-decernor
+release-fetch-decernor
 release-gh
 release-github-preflight
 release-guard-release-surfaces
