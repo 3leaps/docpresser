@@ -13,6 +13,13 @@ import {
 	evaluateControl,
 	RUNTIME_PROBE_SOURCE,
 } from "./controls.mjs";
+import {
+	BROWSER_FLAGS,
+	CSP_HEADERS,
+	Cdp,
+	startSiteServer,
+	writePage,
+} from "./browser.mjs";
 import { hex, writeMessage } from "./stderr.mjs";
 
 export { hex };
@@ -25,12 +32,18 @@ const SHIM_PATH = path.join(LIB_DIR, "shim.mjs");
 const SUPERVISOR_PATH = path.join(LIB_DIR, "supervisor.mjs");
 
 // Environments this build implements, and the ones it names but refuses.
-export const ENVIRONMENTS = ["node", "deno", "bun"];
-export const PLANNED_ENVIRONMENTS = [
+export const ENVIRONMENTS = [
+	"node",
+	"deno",
+	"bun",
 	"browser-strict-csp",
 	"browser-csp-wasm",
-	"edge-isolate",
 ];
+export const PLANNED_ENVIRONMENTS = ["edge-isolate"];
+const BROWSER_ENVIRONMENTS = new Set([
+	"browser-strict-csp",
+	"browser-csp-wasm",
+]);
 
 // Host command lines. The script path is appended. Deno runs with no
 // permission flags, so file, network, environment and subprocess access are
@@ -50,9 +63,14 @@ const HOSTS = {
 	},
 };
 
-// Per-run deadlines. A handshake runs four controls and a load probe and must
-// finish inside the coordinator's 10-second handshake timeout.
-const HANDSHAKE_RUN_DEADLINE_MS = 1500;
+// A handshake runs four controls and a load probe (plus a runtime probe
+// outside the browser), one after another, and must finish inside the
+// coordinator's 10-second handshake timeout. They share one budget: each run
+// may use whatever is left of it.
+const HANDSHAKE_BUDGET_MS = 9000;
+// After a page reports its result, the browser stays open this long so that
+// policy-violation reports queued behind the result still arrive.
+const BROWSER_SETTLE_MS = 250;
 // After a group kill, wait at most this long for the pipes to close.
 const CLOSE_GRACE_MS = 2000;
 
@@ -231,7 +249,11 @@ export function loadSubject(arg) {
 	return { dir, manifest, entryPath, entrySha256: sha256Hex(entryBytes) };
 }
 
-export function resolveHost(env) {
+// resolveHost returns the host for an environment. A browser environment
+// takes the browser binary only from options.browser (the driver's --browser
+// argument): an absolute path to a pinned chrome-headless-shell, never PATH
+// or an installed browser.
+export function resolveHost(env, options = {}) {
 	if (PLANNED_ENVIRONMENTS.includes(env)) {
 		throw new BridgeError(
 			"the environment is not implemented in this build",
@@ -245,6 +267,35 @@ export function resolveHost(env) {
 			2,
 			{ detail: { environment: env } },
 		);
+	}
+	if (BROWSER_ENVIRONMENTS.has(env)) {
+		const browser = options.browser;
+		if (typeof browser !== "string" || !path.isAbsolute(browser)) {
+			throw new BridgeError(
+				"browser environments need --browser with an absolute path to chrome-headless-shell",
+				2,
+			);
+		}
+		let binary;
+		try {
+			binary = fs.realpathSync(browser);
+			fs.accessSync(binary, fs.constants.X_OK);
+			if (!fs.statSync(binary).isFile()) {
+				throw new Error("not a file");
+			}
+		} catch (err) {
+			throw new BridgeError("the --browser path is not an executable file", 2, {
+				detail: { path: browser, error: err.message },
+			});
+		}
+		return {
+			env,
+			kind: "browser",
+			binary,
+			args: BROWSER_FLAGS,
+			csp: CSP_HEADERS[env],
+			transport: "transport-browser.mjs",
+		};
 	}
 	const spec = HOSTS[env];
 	const binary = resolveBinary(spec.binary);
@@ -393,6 +444,202 @@ export function runHost(
 	});
 }
 
+// runBrowser runs one page in a fresh browser, inside a supervisor that leads
+// its own process group (see supervisor.mjs), with the browser's
+// --remote-debugging-pipe relayed through the supervisor. The page and its
+// scripts are already in workDir/site; the profile goes to workDir/profile.
+// The bridge serves the site on 127.0.0.1 with the environment's exact
+// Content-Security-Policy header, adds the __jsHost binding, navigates, and
+// reads result and policy-violation lines from binding calls, never from
+// stdout. The result has the same shape as runHost's, plus violations,
+// uncaught exceptions, crash and the browser's version.
+export async function runBrowser(host, workDir, nonce, deadlineMs) {
+	const siteDir = path.join(workDir, "site");
+	const profileDir = path.join(workDir, "profile");
+	fs.mkdirSync(profileDir);
+	const server = await startSiteServer(siteDir, host.csp);
+	try {
+		return await new Promise((resolve) => {
+			const supervisor = spawn(
+				process.execPath,
+				[SUPERVISOR_PATH, "--bridge-pid", String(process.pid)],
+				{
+					cwd: workDir,
+					env: {},
+					detached: true,
+					stdio: ["pipe", "pipe", "pipe", "pipe", "pipe", "pipe"],
+				},
+			);
+			const pgid = supervisor.pid;
+			if (pgid !== undefined) {
+				liveGroups.add(pgid);
+			}
+			let err = "";
+			let statusText = "";
+			let timedOut = false;
+			let finished = false;
+			let graceTimer = null;
+			let crashed = false;
+			let exceptions = 0;
+			let protocolError = null;
+			let browserVersion = null;
+			const results = [];
+			const violations = [];
+			let malformed = 0;
+			const resultPrefix = `JSHOST:${nonce}:`;
+			const violationPrefix = `JSHOSTV:${nonce}:`;
+
+			const finish = () => {
+				if (finished) {
+					return;
+				}
+				finished = true;
+				clearTimeout(deadline);
+				clearTimeout(graceTimer);
+				if (pgid !== undefined) {
+					killGroup(pgid);
+				}
+				for (const stream of supervisor.stdio) {
+					stream?.destroy();
+				}
+				let status = null;
+				const line = statusText.split("\n")[0];
+				if (line) {
+					try {
+						status = JSON.parse(line);
+					} catch {
+						status = null;
+					}
+				}
+				resolve({
+					status,
+					timedOut,
+					overflow: false,
+					spawnError: status?.spawn_error || null,
+					pid: pgid,
+					results,
+					malformed,
+					violations,
+					exceptions,
+					crashed,
+					protocolError,
+					browser: browserVersion,
+					requests: [...server.requests],
+					stderr: err.slice(0, 8192),
+				});
+			};
+			const killAndFinishSoon = () => {
+				if (pgid !== undefined) {
+					killGroup(pgid);
+				}
+				graceTimer = setTimeout(finish, CLOSE_GRACE_MS);
+			};
+			const deadline = setTimeout(() => {
+				timedOut = true;
+				killAndFinishSoon();
+			}, deadlineMs);
+
+			supervisor.stdout.on("data", () => {});
+			supervisor.stderr.on("data", (chunk) => {
+				if (err.length < 8192) {
+					err += chunk.toString("utf8");
+				}
+			});
+			supervisor.stdio[3].on("data", (chunk) => {
+				statusText += chunk.toString("utf8");
+			});
+			supervisor.stdin.on("error", () => {});
+			supervisor.on("error", () => finish());
+			supervisor.on("close", () => finish());
+			supervisor.stdin.write(
+				`${JSON.stringify({
+					binary: host.binary,
+					args: [...host.args, `--user-data-dir=${profileDir}`, "about:blank"],
+					cwd: workDir,
+					env: hostEnv(host.env, workDir),
+					relay: true,
+					hostStdin: "",
+				})}\n`,
+			);
+
+			const cdp = new Cdp(supervisor.stdio[4], supervisor.stdio[5]);
+			let reported = null;
+			const gotResult = new Promise((r) => {
+				reported = r;
+			});
+			cdp.onEvent((event) => {
+				if (event.method === "Runtime.bindingCalled") {
+					const payload = String(event.params?.payload ?? "");
+					if (payload.startsWith(resultPrefix)) {
+						try {
+							results.push(JSON.parse(payload.slice(resultPrefix.length)));
+						} catch {
+							malformed++;
+						}
+						reported();
+					} else if (payload.startsWith(violationPrefix)) {
+						try {
+							violations.push(
+								JSON.parse(payload.slice(violationPrefix.length)),
+							);
+						} catch {
+							malformed++;
+						}
+					}
+				} else if (event.method === "Runtime.exceptionThrown") {
+					exceptions++;
+				} else if (event.method === "Inspector.targetCrashed") {
+					crashed = true;
+					reported();
+				}
+			});
+			(async () => {
+				browserVersion = await cdp.send("Browser.getVersion");
+				const { targetId } = await cdp.send("Target.createTarget", {
+					url: "about:blank",
+				});
+				const { sessionId } = await cdp.send("Target.attachToTarget", {
+					targetId,
+					flatten: true,
+				});
+				await cdp.send("Runtime.addBinding", { name: "__jsHost" }, sessionId);
+				await cdp.send("Runtime.enable", {}, sessionId);
+				await cdp.send("Inspector.enable", {}, sessionId);
+				await cdp.send(
+					"Page.navigate",
+					{ url: `http://127.0.0.1:${server.port}/index.html` },
+					sessionId,
+				);
+				await gotResult;
+				await new Promise((r) => setTimeout(r, BROWSER_SETTLE_MS));
+				await cdp.send("Browser.close").catch(() => {});
+			})().catch((e) => {
+				if (!finished && !timedOut) {
+					protocolError = e.message;
+					killAndFinishSoon();
+				}
+			});
+		});
+	} finally {
+		await server.close();
+	}
+}
+
+// runIn runs one script (already written to the case directory) under the
+// host: a browser page, or a process for the other hosts.
+function runIn(host, workDir, script, nonce, deadlineMs, maxStdoutBytes) {
+	if (host.kind === "browser") {
+		return runBrowser(host, workDir, nonce, deadlineMs);
+	}
+	return runHost(host, workDir, script, nonce, deadlineMs, maxStdoutBytes);
+}
+
+// remaining returns the time left before budgetEnd (at least a token amount,
+// so an exhausted budget still yields a deadline rather than none).
+function remaining(budgetEnd) {
+	return Math.max(50, budgetEnd - Date.now());
+}
+
 // abnormal describes a host that did not exit normally as a constant reason
 // plus detail, or returns null.
 export function abnormal(observed) {
@@ -423,6 +670,21 @@ export function abnormal(observed) {
 			detail: { exit_code: observed.status.exit_code },
 		};
 	}
+	if (observed.crashed) {
+		return { reason: "the page crashed" };
+	}
+	if (observed.exceptions > 0) {
+		return {
+			reason: "uncaught exception in the page",
+			detail: { exceptions: observed.exceptions },
+		};
+	}
+	if (observed.protocolError) {
+		return {
+			reason: "browser protocol failure",
+			detail: { error: observed.protocolError },
+		};
+	}
 	return null;
 }
 
@@ -434,6 +696,13 @@ function newNonce() {
 // host's transport and a copy of the subject directory. It checks that the
 // copied entry is the one loadSubject hashed.
 function prepareCase(workDir, subject, host, mode, operation, input) {
+	const nonce = newNonce();
+	// A browser page is served from workDir/site; other hosts run in workDir.
+	if (host.kind === "browser") {
+		workDir = path.join(workDir, "site");
+		fs.mkdirSync(workDir);
+		writePage(workDir, "shim.mjs", nonce);
+	}
 	const entry = `./subject/${subject.manifest.entry}`;
 	fs.writeFileSync(
 		path.join(workDir, "case.mjs"),
@@ -457,7 +726,7 @@ function prepareCase(workDir, subject, host, mode, operation, input) {
 	if (copied !== subject.entrySha256) {
 		throw new BridgeError("the subject entry changed while it was copied");
 	}
-	return newNonce();
+	return nonce;
 }
 
 function hostStatusFact(observed) {
@@ -471,10 +740,18 @@ function hostStatusFact(observed) {
 
 // runControls runs every control expected for the environment. It returns the
 // per-control results and whether all of them passed.
-export async function runControls(host, expectations, sources) {
+export async function runControls(
+	host,
+	expectations,
+	sources,
+	budgetEnd = Date.now() + HANDSHAKE_BUDGET_MS,
+) {
 	expectations = expectations || CONTROL_EXPECTATIONS[host.env];
 	sources = sources || CONTROL_SOURCES;
 	const results = [];
+	// For a browser, the runtime facts come from the first control's browser,
+	// which runs only control code.
+	let runtime = null;
 	for (const [id, expected] of Object.entries(expectations)) {
 		const workDir = makeWorkDir();
 		try {
@@ -489,18 +766,27 @@ export async function runControls(host, expectations, sources) {
 				});
 				continue;
 			}
+			let dir = workDir;
+			if (host.kind === "browser") {
+				dir = path.join(workDir, "site");
+				fs.mkdirSync(dir);
+				writePage(dir, "control.mjs", nonce);
+			}
 			fs.writeFileSync(
-				path.join(workDir, "control.mjs"),
+				path.join(dir, "control.mjs"),
 				source.replaceAll("__NONCE__", nonce),
 			);
-			const observed = await runHost(
+			const observed = await runIn(
 				host,
 				workDir,
 				"control.mjs",
 				nonce,
-				HANDSHAKE_RUN_DEADLINE_MS,
+				remaining(budgetEnd),
 				1024 * 1024,
 			);
+			if (runtime === null && observed.browser) {
+				runtime = browserRuntime(observed.browser);
+			}
 			const verdict = evaluateControl(expected, observed);
 			results.push({
 				id,
@@ -511,6 +797,7 @@ export async function runControls(host, expectations, sources) {
 						: observed.results,
 				),
 				host: hostStatusFact(observed),
+				violations: observed.violations,
 				pass: verdict.pass,
 				reason: verdict.reason,
 			});
@@ -518,12 +805,33 @@ export async function runControls(host, expectations, sources) {
 			removeWorkDir(workDir);
 		}
 	}
-	return { results, pass: results.length > 0 && results.every((r) => r.pass) };
+	return {
+		results,
+		runtime,
+		pass: results.length > 0 && results.every((r) => r.pass),
+	};
+}
+
+// browserRuntime reads Browser.getVersion: product "HeadlessChrome/<x.y.z.w>".
+function browserRuntime(version) {
+	const m = /^HeadlessChrome\/(\d{1,4}\.\d{1,4}\.\d{1,6}\.\d{1,6})$/.exec(
+		String(version.product),
+	);
+	if (!m) {
+		return { invalid: String(version.product) };
+	}
+	return {
+		name: "headless-chrome",
+		version: m[1],
+		revision: String(version.revision),
+		v8: String(version.jsVersion),
+		protocol: String(version.protocolVersion),
+	};
 }
 
 // runRuntimeProbe reads the runtime's name and version from a process that
 // runs only the probe module, never subject code.
-async function runRuntimeProbe(host) {
+async function runRuntimeProbe(host, budgetEnd) {
 	const workDir = makeWorkDir();
 	let observed;
 	try {
@@ -537,7 +845,7 @@ async function runRuntimeProbe(host) {
 			workDir,
 			"runtime.mjs",
 			nonce,
-			HANDSHAKE_RUN_DEADLINE_MS,
+			remaining(budgetEnd),
 			1024 * 1024,
 		);
 	} finally {
@@ -574,10 +882,12 @@ async function runRuntimeProbe(host) {
 // object plus the facts record written to stderr. controlSet overrides the
 // expectations and sources (tests only); host may be a test host.
 export async function handshake(subject, host, controlSet = {}) {
+	const budgetEnd = Date.now() + HANDSHAKE_BUDGET_MS;
 	const controls = await runControls(
 		host,
 		controlSet.expectations,
 		controlSet.sources,
+		budgetEnd,
 	);
 	const facts = {
 		environment: host.env,
@@ -607,6 +917,9 @@ export async function handshake(subject, host, controlSet = {}) {
 		},
 		controls: controls.results,
 	};
+	if (host.kind === "browser") {
+		facts.host.csp_header = { value: host.csp, provenance: "declared" };
+	}
 	if (!controls.pass) {
 		return {
 			ok: false,
@@ -614,7 +927,18 @@ export async function handshake(subject, host, controlSet = {}) {
 			reason: "an environment control gave the wrong result",
 		};
 	}
-	const probed = await runRuntimeProbe(host);
+	let probed;
+	if (host.kind === "browser") {
+		probed =
+			controls.runtime && !controls.runtime.invalid
+				? { runtime: controls.runtime }
+				: {
+						reason: "the browser reported an unexpected version",
+						detail: { product: controls.runtime?.invalid ?? "" },
+					};
+	} else {
+		probed = await runRuntimeProbe(host, budgetEnd);
+	}
 	if (!probed.runtime) {
 		return { ok: false, facts, reason: probed.reason, detail: probed.detail };
 	}
@@ -632,12 +956,12 @@ export async function handshake(subject, host, controlSet = {}) {
 			"",
 			new Uint8Array(),
 		);
-		probe = await runHost(
+		probe = await runIn(
 			host,
 			workDir,
 			"shim.mjs",
 			nonce,
-			HANDSHAKE_RUN_DEADLINE_MS,
+			remaining(budgetEnd),
 			1024 * 1024,
 		);
 	} finally {
@@ -645,6 +969,8 @@ export async function handshake(subject, host, controlSet = {}) {
 	}
 	facts.load_probe = {
 		host: hostStatusFact(probe),
+		violations: probe.violations,
+		requests: probe.requests,
 		provenance: "bridge-observed",
 	};
 	const failure = abnormal(probe);
@@ -685,12 +1011,24 @@ export async function handshake(subject, host, controlSet = {}) {
 		}
 		facts.load = { outcome: "loaded", provenance: "bridge-observed" };
 	} else if (got.phase === "load" || got.phase === "describe") {
-		facts.load = {
-			outcome: "failed",
-			error_class: got.error_class || "unknown",
-			message: got.message || "",
-			provenance: "bridge-observed",
-		};
+		// refused_by_policy only with an observed policy violation; otherwise
+		// the load failed for the reason its error class gives.
+		const violation = got.phase === "load" ? probe.violations?.[0] : undefined;
+		facts.load = violation
+			? {
+					outcome: "refused_by_policy",
+					directive: violation.directive,
+					blocked: violation.blocked,
+					error_class: got.error_class || "unknown",
+					message: got.message || "",
+					provenance: "bridge-observed",
+				}
+			: {
+					outcome: "failed",
+					error_class: got.error_class || "unknown",
+					message: got.message || "",
+					provenance: "bridge-observed",
+				};
 	} else {
 		return {
 			ok: false,
@@ -767,7 +1105,7 @@ export async function runCase(subject, host, request) {
 			request.operation,
 			input,
 		);
-		observed = await runHost(
+		observed = await runIn(
 			host,
 			workDir,
 			"shim.mjs",
@@ -811,14 +1149,23 @@ export async function runCase(subject, host, request) {
 	}
 	const got = observed.results[0];
 	if (got.phase === "load") {
-		writeMessage("js-host: ", "subject failed to load", {
-			error_class: got.error_class,
-			message: got.message,
-		});
+		const violation = observed.violations?.[0];
+		writeMessage(
+			"js-host: ",
+			violation ? "subject refused by policy" : "subject failed to load",
+			{
+				error_class: got.error_class,
+				message: got.message,
+				directive: violation?.directive,
+				blocked: violation?.blocked,
+			},
+		);
 		return {
 			...base,
 			status: "unsupported",
-			error_code: "subject_load_failed",
+			error_code: violation
+				? "subject_refused_by_policy"
+				: "subject_load_failed",
 		};
 	}
 	if (got.threw) {

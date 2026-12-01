@@ -320,3 +320,52 @@ func TestJSHostClassifierPhrasesMatchContainment(t *testing.T) {
 		t.Fatalf("js-host phrases %q, containment phrases %q", driver, containment)
 	}
 }
+
+// TestJSHostBrowserThroughContainment runs the js-host browser environments
+// through the same client and containment path as docpresser run: the
+// handshake must succeed and a case must be answered, not classified as a
+// timeout, crash or memory kill. It needs the pinned chrome-headless-shell in
+// JS_HOST_TEST_BROWSER.
+func TestJSHostBrowserThroughContainment(t *testing.T) {
+	browser := os.Getenv("JS_HOST_TEST_BROWSER")
+	if browser == "" {
+		t.Skip("set JS_HOST_TEST_BROWSER to the pinned chrome-headless-shell binary")
+	}
+	node := toolOrSkip(t, "node")
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, env := range []string{"browser-strict-csp", "browser-csp-wasm"} {
+		t.Run(env, func(t *testing.T) {
+			spec := specOf(t, "js-host", node, filepath.Join(root, "drivers", "js-host", "driver.mjs"),
+				"--subject", "baseline-jcs", "--env", env, "--browser", browser)
+			client, err := NewClient(spec, "target")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := client.Handshake(context.Background()); err != nil {
+				t.Fatalf("handshake: %v", err)
+			}
+			raw := []byte(`{"b":1,"a":2}`)
+			sum := sha256.Sum256(raw)
+			pc := model.PackCase{
+				CaseID:      "browser." + env,
+				Format:      "json",
+				Axis:        "correctness",
+				Operation:   "project_jcs",
+				InputPath:   "inputs/json/browser.json",
+				InputSHA256: hex.EncodeToString(sum[:]),
+				InputBytes:  int64(len(raw)),
+			}
+			obs, err := client.ExecuteCase(context.Background(), pc, raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if obs.Status != "ok" || obs.CanonicalValue != `{"a":2,"b":1}` {
+				t.Fatalf("status %q canonical %q (exit %d, signal %q, peak RSS %d)", obs.Status, obs.CanonicalValue, obs.ExitCode, obs.Signal, obs.PeakRSSBytes)
+			}
+			t.Logf("peak RSS %d bytes, duration %d ns", obs.PeakRSSBytes, obs.DurationNs)
+		})
+	}
+}

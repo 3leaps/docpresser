@@ -8,10 +8,18 @@
 //   - "threw": the control reports the expected error class (and message
 //     pattern, when one is given). Used by restricted environments.
 //
+// In the browser environments the expected reason also includes the
+// Content-Security-Policy violations the page observed: a refusal counts only
+// when exactly the expected violations (effective directive and blocked
+// resource) were reported, and a control expected to run must cause none.
+//
 // Every control must also terminate normally (exit 0, no signal) with exactly
 // one well-formed result line; anything else is a failure.
 
-const EMIT = `const emit = (o) => console.log("JSHOST:__NONCE__:" + JSON.stringify(o));
+// Controls report through the page binding in a browser, and on stdout in
+// the other hosts.
+const EMIT = `const out = typeof globalThis.__jsHost === "function" ? globalThis.__jsHost : (line) => console.log(line);
+const emit = (o) => out("JSHOST:__NONCE__:" + JSON.stringify(o));
 const fail = (e) => emit({ outcome: "threw", error_class: e && typeof e.name === "string" ? e.name : typeof e, message: String(e && e.message !== undefined ? e.message : e).slice(0, 300) });`;
 
 export const CONTROL_SOURCES = {
@@ -66,14 +74,58 @@ const RAN = {
 	"node-fs-import": { outcome: "ran", evidence: "function" },
 };
 
-// Expected control results per environment. Restricted environments (the
-// browser pages and the edge isolate) add their refusal expectations when
-// their hosts are implemented.
+// Browser refusals, as Chromium reports them: the thrown error class and the
+// securitypolicyviolation event (effective directive, blocked resource).
+const EVAL_REFUSED = {
+	outcome: "threw",
+	error_class: "EvalError",
+	violations: [{ directive: "script-src", blocked: "eval" }],
+};
+const WASM_REFUSED = {
+	outcome: "threw",
+	error_class: "CompileError",
+	violations: [{ directive: "script-src", blocked: "wasm-eval" }],
+};
+// import("node:fs") in a page: the node: URL is not 'self', so the module
+// script request itself is refused, and the import rejects with a TypeError.
+const NODE_FS_REFUSED = {
+	outcome: "threw",
+	error_class: "TypeError",
+	message_pattern: "^Failed to fetch dynamically imported module",
+	violations: [{ directive: "script-src-elem", blocked: "node" }],
+};
+
+// Expected control results per environment. The edge isolate adds its
+// expectations when its host is implemented.
 export const CONTROL_EXPECTATIONS = {
 	node: RAN,
 	deno: RAN,
 	bun: RAN,
+	"browser-strict-csp": {
+		"trivial-module": RAN["trivial-module"],
+		"wasm-compile": WASM_REFUSED,
+		"eval-function": EVAL_REFUSED,
+		"node-fs-import": NODE_FS_REFUSED,
+	},
+	"browser-csp-wasm": {
+		"trivial-module": RAN["trivial-module"],
+		"wasm-compile": RAN["wasm-compile"],
+		"eval-function": EVAL_REFUSED,
+		"node-fs-import": NODE_FS_REFUSED,
+	},
 };
+
+// violationsMatch requires the observed violations to be exactly the expected
+// ones (any order), each enforced.
+function violationsMatch(expected, observed) {
+	const key = (v) => `${v.directive}\u0000${v.blocked}`;
+	if (observed.some((v) => v.disposition !== "enforce")) {
+		return false;
+	}
+	const want = expected.map(key).sort();
+	const got = observed.map(key).sort();
+	return JSON.stringify(want) === JSON.stringify(got);
+}
 
 // evaluateControl compares one observed control result with its expectation.
 // observed is runHost's result: the host's exit status (status), the tagged
@@ -123,6 +175,13 @@ export function evaluateControl(expected, observed) {
 		};
 	}
 	const got = observed.results[0];
+	const violations = observed.violations || [];
+	if (!violationsMatch(expected.violations || [], violations)) {
+		return {
+			pass: false,
+			reason: `policy violations ${JSON.stringify(violations)}, expected ${JSON.stringify(expected.violations || [])}`,
+		};
+	}
 	if (got === null || typeof got !== "object") {
 		return { pass: false, reason: "result is not an object" };
 	}

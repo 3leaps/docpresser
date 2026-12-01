@@ -2,7 +2,11 @@
 // Standalone docpresser-driver/v0 subject driver that runs a pure ES-module
 // subject under a selected JavaScript runtime environment.
 //
-//   node driver.mjs --subject <name|/abs/dir> --env <node|deno|bun>
+//   node driver.mjs --subject <name|/abs/dir> --env <environment>
+//                   [--browser </abs/path/to/chrome-headless-shell>]
+//
+// Environments: node, deno, bun, browser-strict-csp, browser-csp-wasm. The
+// browser environments need --browser; the browser is never taken from PATH.
 //
 // Handshake (--docpresser-handshake): runs the environment controls and a
 // subject load probe, prints the handshake on stdout, and writes the recorded
@@ -59,12 +63,12 @@ for (const event of ["uncaughtException", "unhandledRejection"]) {
 }
 
 function parseArgs(argv) {
-	const opts = { subject: null, env: null, handshake: false };
+	const opts = { subject: null, env: null, browser: null, handshake: false };
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
 		if (arg === "--docpresser-handshake") {
 			opts.handshake = true;
-		} else if (arg === "--subject" || arg === "--env") {
+		} else if (arg === "--subject" || arg === "--env" || arg === "--browser") {
 			if (i + 1 >= argv.length) {
 				throw new BridgeError(`${arg} needs a value`, 2);
 			}
@@ -77,7 +81,7 @@ function parseArgs(argv) {
 	}
 	if (!opts.subject || !opts.env) {
 		throw new BridgeError(
-			"usage: driver.mjs --subject <name|/abs/dir> --env <environment>",
+			"usage: driver.mjs --subject <name|/abs/dir> --env <environment> [--browser <path>]",
 			2,
 		);
 	}
@@ -86,7 +90,7 @@ function parseArgs(argv) {
 
 async function main() {
 	const opts = parseArgs(process.argv.slice(2));
-	const host = resolveHost(opts.env);
+	const host = resolveHost(opts.env, { browser: opts.browser });
 	const subject = loadSubject(opts.subject);
 	if (opts.handshake) {
 		const result = await handshake(subject, host);

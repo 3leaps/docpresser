@@ -191,11 +191,7 @@ for (const env of RUNTIMES) {
 }
 
 test("planned and unknown environments are refused at handshake", () => {
-	for (const env of [
-		"browser-strict-csp",
-		"browser-csp-wasm",
-		"edge-isolate",
-	]) {
+	for (const env of ["edge-isolate"]) {
 		const r = drive([
 			"--subject",
 			"baseline-jcs",

@@ -1,0 +1,456 @@
+// Browser-environment tests. They need the pinned chrome-headless-shell:
+// set JS_HOST_TEST_BROWSER to the binary that
+// browser/fetch-chrome-headless-shell.sh installed. Without it, every test
+// here is skipped with that reason.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { resolveHost, runControls } from "../lib/bridge.mjs";
+import { CSP_HEADERS, startSiteServer } from "../lib/browser.mjs";
+import { CONTROL_EXPECTATIONS } from "../lib/controls.mjs";
+import { CLASSIFIER_PHRASES } from "../lib/stderr.mjs";
+import { message, record } from "./lines.mjs";
+import {
+	browserProcesses,
+	killGroups,
+	killPids,
+	orphans,
+	settle,
+} from "./processes.mjs";
+
+const BROWSER = process.env.JS_HOST_TEST_BROWSER || "";
+const SKIP = BROWSER
+	? false
+	: "set JS_HOST_TEST_BROWSER to the pinned chrome-headless-shell binary";
+const ENVS = ["browser-strict-csp", "browser-csp-wasm"];
+const DRIVER = path.join(
+	path.dirname(path.dirname(fileURLToPath(import.meta.url))),
+	"driver.mjs",
+);
+
+after(async () => {
+	const left = await settle(orphans, 3000);
+	killGroups(left);
+	const browsers = await settle(() => browserProcesses(BROWSER), 3000);
+	killPids(browsers.map((b) => b.pid));
+	assert.deepEqual(left, [], "orphaned js-host supervisors");
+	assert.deepEqual(browsers, [], "browser processes left running");
+});
+
+function drive(args, stdin = "") {
+	const r = spawnSync(process.execPath, [DRIVER, ...args], {
+		input: stdin,
+		encoding: "utf8",
+	});
+	return {
+		code: r.status,
+		signal: r.signal,
+		stdout: r.stdout,
+		stderr: r.stderr,
+	};
+}
+
+function browserArgs(subject, env) {
+	return ["--subject", subject, "--env", env, "--browser", BROWSER];
+}
+
+function request(input, extra = {}) {
+	return JSON.stringify({
+		version: "docpresser-driver/v0",
+		case_id: "case-1",
+		format: "json",
+		operation: "project_jcs",
+		input_base64: Buffer.from(input).toString("base64"),
+		...extra,
+	});
+}
+
+function tempSubject(t, id, entrySource) {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "js-host-subject-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+	fs.writeFileSync(path.join(dir, "entry.mjs"), entrySource);
+	fs.writeFileSync(
+		path.join(dir, "subject.json"),
+		JSON.stringify({
+			id,
+			version: "1.0.0",
+			entry: "entry.mjs",
+			formats: ["json"],
+			operations: ["project_jcs"],
+			codes: { nope: { phase: "syntax", kind: "invalid_json" } },
+		}),
+	);
+	return dir;
+}
+
+function describeFor(id) {
+	return `export function describe() { return { id: ${JSON.stringify(id)}, version: "1.0.0" }; }\n`;
+}
+
+// A subject that compiles a WebAssembly module from bytes when it loads.
+const WASM_AT_LOAD = `const wasm = new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+${describeFor("wasm-at-load")}export function projectJcs() { return { ok: true, bytes: new TextEncoder().encode(String(wasm instanceof WebAssembly.Module)) }; }
+`;
+
+for (const env of ENVS) {
+	test(`${env}: handshake controls give the pinned results`, {
+		skip: SKIP,
+	}, () => {
+		const r = drive([
+			...browserArgs("baseline-jcs", env),
+			"--docpresser-handshake",
+		]);
+		assert.equal(r.code, 0, r.stderr);
+		const reply = JSON.parse(r.stdout);
+		assert.match(
+			reply.engine,
+			new RegExp(
+				`via js-host ${env} \\(headless-chrome \\d+\\.\\d+\\.\\d+\\.\\d+\\)`,
+			),
+		);
+		const facts = record(r.stderr, "js-host-facts: ");
+		assert.equal(facts.environment, env);
+		assert.equal(facts.host.csp_header.value, CSP_HEADERS[env]);
+		assert.equal(facts.host.runtime.value.name, "headless-chrome");
+		assert.equal(facts.host.binary.value, fs.realpathSync(BROWSER));
+		assert.equal(facts.load.outcome, "loaded");
+		const observed = Object.fromEntries(
+			facts.controls.map((c) => [
+				c.id,
+				{
+					pass: c.pass,
+					result: JSON.parse(c.observed),
+					violations: c.violations,
+				},
+			]),
+		);
+		for (const [id, expected] of Object.entries(CONTROL_EXPECTATIONS[env])) {
+			assert.equal(
+				observed[id].pass,
+				true,
+				`${id}: ${JSON.stringify(observed[id])}`,
+			);
+			assert.equal(observed[id].result.outcome, expected.outcome, id);
+			assert.deepEqual(
+				observed[id].violations.map((v) => [v.directive, v.blocked]),
+				(expected.violations || []).map((v) => [v.directive, v.blocked]),
+				id,
+			);
+		}
+		// The page fetched only its own files.
+		assert.deepEqual([...facts.load_probe.requests].sort(), [
+			"/case.mjs",
+			"/index.html",
+			"/input.mjs",
+			"/listener.js",
+			"/nonce.mjs",
+			"/shim.mjs",
+			"/subject/entry.mjs",
+			"/transport.mjs",
+		]);
+	});
+
+	test(`${env}: the baseline subject runs`, { skip: SKIP }, () => {
+		for (const [input, want] of [
+			[
+				'{"b":1,"a":[true,null,"é"],"c":-0}',
+				{ status: "ok", canonical: '{"a":[true,null,"é"],"b":1,"c":0}' },
+			],
+			['"\\ud800"', { status: "error", code: "lone_surrogate" }],
+			[
+				Buffer.from([0x22, 0xff, 0x22]),
+				{ status: "error", code: "invalid_utf8" },
+			],
+		]) {
+			const r = drive(browserArgs("baseline-jcs", env), request(input));
+			assert.equal(r.code, 0, r.stderr);
+			const resp = JSON.parse(r.stdout);
+			assert.equal(resp.status, want.status);
+			if (want.status === "ok") {
+				assert.equal(resp.canonical_value, want.canonical);
+			} else {
+				assert.equal(resp.error_code, want.code);
+			}
+		}
+	});
+}
+
+test("a wasm-compiling subject is refused by policy under strict CSP and runs with wasm-unsafe-eval", {
+	skip: SKIP,
+}, (t) => {
+	const dir = tempSubject(t, "wasm-at-load", WASM_AT_LOAD);
+	let hs = drive([
+		...browserArgs(dir, "browser-strict-csp"),
+		"--docpresser-handshake",
+	]);
+	assert.equal(hs.code, 0, hs.stderr);
+	const load = record(hs.stderr, "js-host-facts: ").load;
+	assert.equal(load.outcome, "refused_by_policy");
+	assert.equal(load.directive, "script-src");
+	assert.equal(load.blocked, "wasm-eval");
+	assert.equal(load.error_class, "CompileError");
+	let r = drive(browserArgs(dir, "browser-strict-csp"), request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	assert.equal(JSON.parse(r.stdout).error_code, "subject_refused_by_policy");
+	assert.equal(
+		message(r.stderr, "subject refused by policy").detail.blocked,
+		"wasm-eval",
+	);
+
+	hs = drive([
+		...browserArgs(dir, "browser-csp-wasm"),
+		"--docpresser-handshake",
+	]);
+	assert.equal(hs.code, 0, hs.stderr);
+	assert.equal(record(hs.stderr, "js-host-facts: ").load.outcome, "loaded");
+	r = drive(browserArgs(dir, "browser-csp-wasm"), request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	assert.equal(JSON.parse(r.stdout).canonical_value, "true");
+});
+
+test("a load failure without a policy violation is not refused_by_policy", {
+	skip: SKIP,
+}, (t) => {
+	const dir = tempSubject(
+		t,
+		"throws-at-load",
+		`${describeFor("throws-at-load")}throw new TypeError("plain failure");\n`,
+	);
+	const hs = drive([
+		...browserArgs(dir, "browser-strict-csp"),
+		"--docpresser-handshake",
+	]);
+	assert.equal(hs.code, 0, hs.stderr);
+	const load = record(hs.stderr, "js-host-facts: ").load;
+	assert.equal(load.outcome, "failed");
+	assert.equal(load.error_class, "TypeError");
+	const r = drive(browserArgs(dir, "browser-strict-csp"), request("[1]"));
+	assert.equal(JSON.parse(r.stdout).error_code, "subject_load_failed");
+});
+
+test("browser environments take the browser only from an absolute --browser path", (t) => {
+	for (const args of [
+		["--subject", "baseline-jcs", "--env", "browser-strict-csp"],
+		[
+			"--subject",
+			"baseline-jcs",
+			"--env",
+			"browser-strict-csp",
+			"--browser",
+			"chrome-headless-shell",
+		],
+	]) {
+		const r = drive([...args, "--docpresser-handshake"]);
+		assert.equal(r.code, 2);
+		assert.equal(r.stdout, "");
+		assert.match(r.stderr, /need --browser with an absolute path/);
+	}
+	const notExecutable = path.join(
+		fs.mkdtempSync(path.join(os.tmpdir(), "js-host-nobrowser-")),
+		"chrome",
+	);
+	t.after(() =>
+		fs.rmSync(path.dirname(notExecutable), { recursive: true, force: true }),
+	);
+	fs.writeFileSync(notExecutable, "");
+	const r = drive([
+		"--subject",
+		"baseline-jcs",
+		"--env",
+		"browser-strict-csp",
+		"--browser",
+		notExecutable,
+		"--docpresser-handshake",
+	]);
+	assert.equal(r.code, 2);
+	assert.match(r.stderr, /not an executable file/);
+});
+
+function get(port, url) {
+	return new Promise((resolve, reject) => {
+		const req = http.request(
+			{ host: "127.0.0.1", port, path: url, method: "GET" },
+			(res) => {
+				let body = "";
+				res.on("data", (c) => {
+					body += c;
+				});
+				res.on("end", () =>
+					resolve({ status: res.statusCode, headers: res.headers, body }),
+				);
+			},
+		);
+		req.on("error", reject);
+		req.end();
+	});
+}
+
+test("the site server sends the exact CSP header and serves only the site", async (t) => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "js-host-site-"));
+	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+	const site = path.join(root, "site");
+	fs.mkdirSync(site);
+	fs.writeFileSync(path.join(site, "index.html"), "<!doctype html>");
+	fs.writeFileSync(path.join(site, "a.mjs"), "export {};");
+	fs.writeFileSync(path.join(root, "secret.txt"), "outside");
+	fs.symlinkSync(path.join(root, "secret.txt"), path.join(site, "link.mjs"));
+	for (const env of ENVS) {
+		const server = await startSiteServer(site, CSP_HEADERS[env]);
+		try {
+			const page = await get(server.port, "/index.html");
+			assert.equal(page.status, 200);
+			assert.equal(page.headers["content-security-policy"], CSP_HEADERS[env]);
+			assert.match(page.headers["content-type"], /^text\/html/);
+			const mod = await get(server.port, "/a.mjs");
+			assert.equal(mod.headers["content-security-policy"], CSP_HEADERS[env]);
+			assert.match(mod.headers["content-type"], /^text\/javascript/);
+			for (const url of [
+				"/../secret.txt",
+				"/%2e%2e/secret.txt",
+				"/link.mjs",
+				"/missing.mjs",
+				"/",
+			]) {
+				const r = await get(server.port, url);
+				assert.equal(r.status, 404, url);
+				assert.notEqual(r.body, "outside", url);
+			}
+			assert.equal(server.requests.length, 7);
+		} finally {
+			await server.close();
+		}
+	}
+	assert.equal(
+		CSP_HEADERS["browser-strict-csp"],
+		"default-src 'none'; script-src 'self'",
+	);
+	assert.equal(
+		CSP_HEADERS["browser-csp-wasm"],
+		"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'",
+	);
+});
+
+test("browser controls are not vacuous: each wrong expectation fails", {
+	skip: SKIP,
+}, async () => {
+	const host = resolveHost("browser-strict-csp", { browser: BROWSER });
+	const strict = CONTROL_EXPECTATIONS["browser-strict-csp"];
+	const variants = {
+		"wasm expected to run under strict CSP": {
+			"wasm-compile": { outcome: "ran", evidence: true },
+		},
+		"eval refusal attributed to wasm-eval": {
+			"eval-function": {
+				...strict["eval-function"],
+				violations: [{ directive: "script-src", blocked: "wasm-eval" }],
+			},
+		},
+		"eval refusal without its violation": {
+			"eval-function": { ...strict["eval-function"], violations: [] },
+		},
+		"trivial module expected to cause a violation": {
+			"trivial-module": {
+				...strict["trivial-module"],
+				violations: [{ directive: "script-src", blocked: "eval" }],
+			},
+		},
+		"node:fs failing with another error class": {
+			"node-fs-import": {
+				...strict["node-fs-import"],
+				error_class: "SyntaxError",
+			},
+		},
+	};
+	for (const [label, expectations] of Object.entries(variants)) {
+		const result = await runControls(host, expectations);
+		assert.equal(result.pass, false, label);
+	}
+	const real = await runControls(host);
+	assert.equal(real.pass, true);
+});
+
+test("an uncaught exception in the page after the result is a crash, not an answer", {
+	skip: SKIP,
+}, (t) => {
+	const dir = tempSubject(
+		t,
+		"late-throw",
+		`${describeFor("late-throw")}export function projectJcs() { setTimeout(() => { throw new Error("late"); }, 0); return { ok: true, bytes: new TextEncoder().encode("[1]") }; }\n`,
+	);
+	const r = drive(browserArgs(dir, "browser-strict-csp"), request("[1]"));
+	assert.equal(r.stdout, "");
+	assert.equal(r.code, 3, r.stderr);
+	assert.equal(
+		message(r.stderr, "host terminated abnormally").text,
+		"host terminated abnormally: uncaught exception in the page",
+	);
+});
+
+test("subject text cannot put a classifier phrase on stderr from a browser", {
+	skip: SKIP,
+}, (t) => {
+	for (const phrase of CLASSIFIER_PHRASES) {
+		const dir = tempSubject(
+			t,
+			"phrase",
+			`${describeFor("phrase")}export function projectJcs() { throw new Error(${JSON.stringify(phrase)}); }\n`,
+		);
+		const r = drive(browserArgs(dir, "browser-strict-csp"), request("[1]"));
+		assert.equal(r.code, 3);
+		assert.ok(!r.stderr.toLowerCase().includes(phrase), r.stderr);
+	}
+});
+
+test("on the deadline the browser tree dies while the driver still waits", {
+	skip: SKIP,
+}, async (t) => {
+	const dir = tempSubject(
+		t,
+		"hang",
+		`${describeFor("hang")}export function projectJcs() { for (;;) {} }\n`,
+	);
+	const started = Date.now();
+	const child = spawn(
+		process.execPath,
+		[DRIVER, ...browserArgs(dir, "browser-strict-csp")],
+		{
+			stdio: ["pipe", "pipe", "pipe"],
+		},
+	);
+	t.after(() => killPids([child.pid]));
+	let stderr = "";
+	child.stderr.on("data", (c) => {
+		stderr += c;
+	});
+	const exited = new Promise((resolve) =>
+		child.on("exit", (code) => resolve(code)),
+	);
+	child.stdin.end(request("[1]", { budgets: { max_wall_ms: 2500 } }));
+	assert.ok(
+		await settle(
+			() => (browserProcesses(BROWSER).length > 0 ? [] : [1]),
+			2000,
+		).then((l) => l.length === 0),
+		"the browser never started",
+	);
+	// Killed at 2.2 s; the driver waits until about 4.7 s.
+	await new Promise((r) => setTimeout(r, 2600));
+	assert.deepEqual(
+		browserProcesses(BROWSER),
+		[],
+		"browser processes alive after the deadline",
+	);
+	assert.equal(
+		child.exitCode,
+		null,
+		"the driver did not wait past the wall time",
+	);
+	assert.equal(await exited, 124, stderr);
+	assert.ok(Date.now() - started < 8000);
+});

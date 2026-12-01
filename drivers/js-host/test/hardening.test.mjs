@@ -984,6 +984,7 @@ test("no module in the driver process writes to stderr except the writer", () =>
 	assert.deepEqual(rel, [
 		"driver.mjs",
 		"lib/bridge.mjs",
+		"lib/browser.mjs",
 		"lib/controls.mjs",
 		"lib/stderr.mjs",
 	]);

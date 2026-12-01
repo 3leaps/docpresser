@@ -2,6 +2,7 @@
 // checkout's exact supervisor path, and every kill targets a pid or process
 // group that a test recorded or that runs that exact path.
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -87,4 +88,28 @@ export async function settle(select, ms) {
 		left = select();
 	}
 	return left;
+}
+
+// browserProcesses lists running processes of the browser binary at
+// browserPath (the pinned build the tests were given).
+export function browserProcesses(browserPath) {
+	if (!browserPath) {
+		return [];
+	}
+	try {
+		browserPath = fs.realpathSync(browserPath);
+	} catch {
+		// keep the path as given
+	}
+	const ps = spawnSync("ps", ["-axo", "pid=,pgid=,ppid=,command="], {
+		encoding: "utf8",
+	});
+	const found = [];
+	for (const line of ps.stdout.split("\n")) {
+		const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+		if (m && m[4].startsWith(browserPath)) {
+			found.push({ pid: Number(m[1]), pgid: Number(m[2]), ppid: Number(m[3]) });
+		}
+	}
+	return found;
 }

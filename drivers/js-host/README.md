@@ -5,7 +5,8 @@ under a selected runtime environment. The bridge itself runs on Node and has
 no npm dependencies; the subject runs in a separate host process.
 
 ```sh
-node drivers/js-host/driver.mjs --subject <name|/absolute/dir> --env <environment>
+node drivers/js-host/driver.mjs --subject <name|/absolute/dir> --env <environment> \
+    [--browser </absolute/path/to/chrome-headless-shell>]
 ```
 
 `--subject` is the name of a bundled subject under `subjects/`, or an
@@ -14,17 +15,52 @@ because `docpresser run` starts the driver in a scratch directory.
 
 ## Environments
 
-| `--env`                                                  | Host command                                                                              | Status                                                    |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `node`                                                   | `node <script>`                                                                           | implemented                                               |
-| `deno`                                                   | `deno run --no-prompt --cached-only --no-config --no-lock <script>` (no permission flags) | implemented                                               |
-| `bun`                                                    | `bun --no-install <script>`                                                               | implemented                                               |
-| `browser-strict-csp`, `browser-csp-wasm`, `edge-isolate` |                                                                                           | not implemented in this build; the handshake refuses them |
+| `--env`              | Host                                                                                      | Status                                 |
+| -------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------- |
+| `node`               | `node <script>`                                                                           | implemented                            |
+| `deno`               | `deno run --no-prompt --cached-only --no-config --no-lock <script>` (no permission flags) | implemented                            |
+| `bun`                | `bun --no-install <script>`                                                               | implemented                            |
+| `browser-strict-csp` | pinned chrome-headless-shell; page served with `default-src 'none'; script-src 'self'`    | implemented                            |
+| `browser-csp-wasm`   | as above, with `script-src 'self' 'wasm-unsafe-eval'`                                     | implemented                            |
+| `edge-isolate`       |                                                                                           | not implemented in this build; refused |
 
 The host runs with an empty environment except `HOME` and `TMPDIR` (the case
 directory), `NO_COLOR`, and per-host settings (`DENO_DIR`,
-`DENO_NO_UPDATE_CHECK` for Deno; `DO_NOT_TRACK` for Bun). The host binary is
-found on `PATH`.
+`DENO_NO_UPDATE_CHECK` for Deno; `DO_NOT_TRACK` for Bun). The node, deno and
+bun binaries are found on `PATH`. The browser is never found on `PATH`, and
+no installed browser is used: the browser environments need `--browser`, an
+absolute path to the pinned build.
+
+### Browser
+
+The browser is Chrome for Testing's `chrome-headless-shell`, pinned per
+platform in [`browser/chrome-headless-shell.pins`](browser/chrome-headless-shell.pins)
+(macOS arm64 and Linux x64). Install it with:
+
+```sh
+mkdir /tmp/chs
+drivers/js-host/browser/fetch-chrome-headless-shell.sh mac-arm64 /tmp/chs
+```
+
+The script downloads the archive, requires its SHA-256 to equal the pin,
+extracts only its own directory, and prints the binary path to pass as
+`--browser`. Chrome for Testing publishes no checksums, so each pin is the
+digest of the archive as first downloaded; it pins that download and does not
+authenticate it.
+
+Each browser run (a control, a load probe or a case) starts a fresh browser
+with `--remote-debugging-pipe`, a new profile directory and no extensions.
+The driver serves the case directory on 127.0.0.1 (an ephemeral port) with
+the environment's exact `Content-Security-Policy` header, and the page
+(`index.html`) loads a first-party script that reports
+`securitypolicyviolation` events, then the shim (or control) as a module. The
+input is a generated ES module; the page makes no other requests (the load
+probe's requests are recorded in the facts line). Result lines and violation
+reports reach the driver through a binding added over the DevTools protocol
+before navigation, never through stdout. The browser runs under the same
+supervisor and process-group model as the other hosts, so its whole process
+tree ends with the run. An uncaught exception in the page or a page crash
+makes the run abnormal, like a host that exits non-zero.
 
 ## Subject adapters
 
@@ -57,7 +93,18 @@ The handshake:
 
 A runtime or load probe whose host exits non-zero or by a signal, or that
 returns anything other than exactly one well-formed result line, refuses the
-handshake.
+handshake. The controls and probes share one 9-second budget, inside the
+coordinator's 10-second handshake timeout; each run may use what is left of
+it.
+
+In the browser environments the runtime facts are the browser's
+`Browser.getVersion` reply, taken from the first control's browser (which
+runs only control code), and the facts line also records the
+Content-Security-Policy header. The load outcome is `refused_by_policy`, with
+the violated directive and blocked resource, only when the page reported a
+policy violation while the subject loaded; otherwise a failed load is
+`failed`, with its error class. A case whose subject is refused this way is
+answered `unsupported` with `error_code` `subject_refused_by_policy`.
 
 The coordinator rejects unknown handshake fields, so the recorded facts go to
 stderr as one JSON line prefixed `js-host-facts: `: the environment, host
@@ -108,6 +155,17 @@ environment.
 | `new WebAssembly.Module` (8-byte empty module) | runs: `true`       | runs: `true`       | runs: `true`       |
 | indirect `eval` and `new Function`             | runs: `5`          | runs: `5`          | runs: `5`          |
 | `import("node:fs")`                            | runs: `"function"` | runs: `"function"` | runs: `"function"` |
+
+In the browser environments a refusal counts only with exactly the expected
+policy violations (effective directive and blocked resource), and a control
+expected to run must cause none:
+
+| Control                         | `browser-strict-csp`                                                                                   | `browser-csp-wasm`         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------- |
+| trivial module                  | runs: `42`, no violation                                                                               | runs: `42`, no violation   |
+| `new WebAssembly.Module`        | refused: `CompileError`, violation `script-src` / `wasm-eval`                                          | runs: `true`, no violation |
+| indirect `eval`, `new Function` | refused: `EvalError`, violation `script-src` / `eval`                                                  | same as strict             |
+| `import("node:fs")`             | fails: `TypeError` "Failed to fetch dynamically imported module", violation `script-src-elem` / `node` | same as strict             |
 
 ## Trust model
 
@@ -204,8 +262,12 @@ isolation is outside this driver.
 make driver-js-host
 ```
 
-Deno and Bun cases are skipped when those runtimes are not installed. Each
+Deno and Bun cases are skipped when those runtimes are not installed. The
+browser tests need the pinned browser: set `JS_HOST_TEST_BROWSER` to the
+binary path the fetch script printed; without it they are skipped, with that
+reason. The fetch script's own offline test runs with the target. Each
 test file fails if a supervisor outlives the driver that started it, and the
-target then fails if any supervisor of this checkout is still running. Tests
+target then fails if any supervisor of this checkout, or any process of the
+browser in `JS_HOST_TEST_BROWSER`, is still running. Tests
 clean up only the processes they recorded, or groups led by this checkout's
 supervisor.

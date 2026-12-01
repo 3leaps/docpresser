@@ -2,8 +2,12 @@
 // group and makes sure nothing from that group outlives the case.
 //
 // The bridge starts it detached, so it leads a new process group, and writes
-// one JSON line on stdin: { binary, args, cwd, env, hostStdin }. It keeps that
-// stdin open for as long as the bridge lives.
+// one JSON line on stdin: { binary, args, cwd, env, hostStdin, relay }. It
+// keeps that stdin open for as long as the bridge lives.
+//
+// With relay set (browser hosts), the host gets no stdin; its fds 3 and 4 are
+// the browser's --remote-debugging-pipe, relayed to and from the bridge on
+// the supervisor's fds 4 and 5.
 //
 // - The host runs in the supervisor's group, with stdout and stderr inherited
 //   (the bridge's pipes) and hostStdin written to its stdin.
@@ -16,6 +20,7 @@
 //   (passed as --bridge-pid) and of its own parent pid.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 
 const flag = process.argv.indexOf("--bridge-pid");
 const bridgePid = flag >= 0 ? Number(process.argv[flag + 1]) : 0;
@@ -47,7 +52,9 @@ function start(config) {
 		child = spawn(config.binary, config.args, {
 			cwd: config.cwd,
 			env: config.env,
-			stdio: ["pipe", "inherit", "inherit"],
+			stdio: config.relay
+				? ["ignore", "inherit", "inherit", "pipe", "pipe"]
+				: ["pipe", "inherit", "inherit"],
 		});
 	} catch (err) {
 		report({ spawn_error: String(err && err.message) });
@@ -58,8 +65,18 @@ function start(config) {
 		report({ spawn_error: String(err && err.message) });
 		killGroup();
 	});
-	child.stdin.on("error", () => {});
-	child.stdin.end(config.hostStdin);
+	if (config.relay) {
+		const toHost = new net.Socket({ fd: 4, readable: true, writable: false });
+		const fromHost = new net.Socket({ fd: 5, readable: false, writable: true });
+		for (const stream of [toHost, fromHost, child.stdio[3], child.stdio[4]]) {
+			stream.on("error", () => {});
+		}
+		toHost.pipe(child.stdio[3]);
+		child.stdio[4].pipe(fromHost);
+	} else {
+		child.stdin.on("error", () => {});
+		child.stdin.end(config.hostStdin);
+	}
 	child.on("exit", (code, signal) => {
 		report({ exit_code: code, signal });
 		killGroup();

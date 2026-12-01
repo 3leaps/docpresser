@@ -1,0 +1,13 @@
+# Chrome for Testing chrome-headless-shell builds used by the js-host browser
+# environments, one line per platform: <sha256>  <version>/<platform>/<archive>.
+#
+# Chrome for Testing publishes no checksums or signatures for these archives.
+# Each digest below is the SHA-256 of the archive as first downloaded from
+# storage.googleapis.com/chrome-for-testing-public; it pins that download, it
+# does not authenticate it. At pinning time the archive's MD5 also matched the
+# storage server's own x-goog-hash header, which comes from the same server and
+# is not an independent check.
+#
+# Version 158.0.8127.91 (Stable), archives published 2026-11-22.
+24b1a428a745e8ec69b3d299af0f1ec33b2f8e6a34e19bffe723cbbacd718baa  158.0.8127.91/mac-arm64/chrome-headless-shell-mac-arm64.zip
+95fd6e7f5c7244545102abd33ae7a01b58d84e19e646416a5a50f34d13c92a01  158.0.8127.91/linux64/chrome-headless-shell-linux64.zip
