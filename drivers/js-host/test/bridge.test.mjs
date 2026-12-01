@@ -265,7 +265,10 @@ test("a subject that fails to load is recorded, not run", (t) => {
 	assert.equal(hs.code, 0, hs.stderr);
 	const f = facts(hs.stderr);
 	assert.equal(f.load.outcome, "failed");
-	assert.equal(f.load.error_class, "TypeError");
+	assert.equal(
+		Buffer.from(f.load.error_class_b64, "base64").toString(),
+		"TypeError",
+	);
 	const r = drive(["--subject", dir, "--env", "node"], request("1"));
 	assert.equal(r.code, 0, r.stderr);
 	const resp = JSON.parse(r.stdout);
@@ -318,7 +321,12 @@ test("subject failures that are not answers exit non-zero with no stdout", (t) =
 	let r = drive(["--subject", throwing, "--env", "node"], request("1"));
 	assert.equal(r.code, 3);
 	assert.equal(r.stdout, "");
-	assert.match(r.stderr, /subject threw RangeError/);
+	assert.match(
+		r.stderr,
+		new RegExp(
+			`subject threw during project_jcs \\(error_class_b64 ${Buffer.from("RangeError").toString("base64")}`,
+		),
+	);
 
 	const unmapped = tempSubject(
 		t,
@@ -327,7 +335,12 @@ test("subject failures that are not answers exit non-zero with no stdout", (t) =
 	r = drive(["--subject", unmapped, "--env", "node"], request("1"));
 	assert.equal(r.code, 3);
 	assert.equal(r.stdout, "");
-	assert.match(r.stderr, /"surprise" has no mapping/);
+	assert.match(
+		r.stderr,
+		new RegExp(
+			`code_b64 ${Buffer.from("surprise").toString("base64")}\\) has no mapping`,
+		),
+	);
 
 	const malformed = tempSubject(
 		t,

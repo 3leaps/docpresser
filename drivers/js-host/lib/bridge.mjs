@@ -11,6 +11,7 @@ import {
 	CONTROL_EXPECTATIONS,
 	CONTROL_SOURCES,
 	evaluateControl,
+	RUNTIME_PROBE_SOURCE,
 } from "./controls.mjs";
 
 export const PROTOCOL_VERSION = "docpresser-driver/v0";
@@ -93,6 +94,14 @@ export class BridgeError extends Error {
 		this.holdMs = extra.holdMs || 0;
 		this.failure = extra.failure || null;
 	}
+}
+
+// b64 encodes text that comes from a subject or a host (messages, error
+// classes, codes, stderr). Such text is never written to the driver's stderr
+// verbatim: the coordinator matches phrases there (for example "out of
+// memory") when it classifies a run.
+export function b64(text) {
+	return Buffer.from(String(text ?? ""), "utf8").toString("base64");
 }
 
 function sha256Hex(data) {
@@ -443,7 +452,7 @@ function hostStatusFact(observed) {
 		exit_code: observed.status ? observed.status.exit_code : null,
 		signal: observed.status ? observed.status.signal : null,
 		timed_out: observed.timedOut,
-		stderr_tail: observed.stderr.slice(-500),
+		stderr_tail_b64: b64(observed.stderr.slice(-500)),
 	};
 }
 
@@ -483,13 +492,16 @@ export async function runControls(host, expectations, sources) {
 			results.push({
 				id,
 				expected,
-				observed:
-					observed.results.length === 1
-						? observed.results[0]
-						: observed.results,
+				observed_b64: b64(
+					JSON.stringify(
+						observed.results.length === 1
+							? observed.results[0]
+							: observed.results,
+					),
+				),
 				host: hostStatusFact(observed),
 				pass: verdict.pass,
-				reason: verdict.reason,
+				reason_b64: b64(verdict.reason),
 			});
 		} finally {
 			removeWorkDir(workDir);
@@ -498,7 +510,48 @@ export async function runControls(host, expectations, sources) {
 	return { results, pass: results.length > 0 && results.every((r) => r.pass) };
 }
 
-// handshake runs the controls and a load probe, and returns the handshake
+// runRuntimeProbe reads the runtime's name and version from a process that
+// runs only the probe module, never subject code.
+async function runRuntimeProbe(host) {
+	const workDir = makeWorkDir();
+	let observed;
+	try {
+		const nonce = newNonce();
+		fs.writeFileSync(
+			path.join(workDir, "runtime.mjs"),
+			RUNTIME_PROBE_SOURCE.replaceAll("__NONCE__", nonce),
+		);
+		observed = await runHost(
+			host,
+			workDir,
+			"runtime.mjs",
+			nonce,
+			HANDSHAKE_RUN_DEADLINE_MS,
+			1024 * 1024,
+		);
+	} finally {
+		removeWorkDir(workDir);
+	}
+	const failure = abnormal(observed);
+	if (failure !== null) {
+		return { error: `runtime probe: ${failure}` };
+	}
+	const got = observed.results.length === 1 ? observed.results[0] : null;
+	if (
+		got === null ||
+		observed.malformed !== 0 ||
+		got.name !== host.env ||
+		typeof got.version !== "string" ||
+		got.version === ""
+	) {
+		return {
+			error: `runtime probe returned an unexpected result (${b64(JSON.stringify(observed.results))})`,
+		};
+	}
+	return { runtime: got };
+}
+
+// handshake runs the controls, a runtime probe and a load probe, and returns the handshake
 // object plus the facts record written to stderr. controlSet overrides the
 // expectations and sources (tests only); host may be a test host.
 export async function handshake(subject, host, controlSet = {}) {
@@ -542,6 +595,12 @@ export async function handshake(subject, host, controlSet = {}) {
 			reason: "an environment control gave the wrong result",
 		};
 	}
+	const probed = await runRuntimeProbe(host);
+	if (probed.error) {
+		return { ok: false, facts, reason: probed.error };
+	}
+	const runtime = probed.runtime;
+	facts.host.runtime = { value: runtime, provenance: "host-reported" };
 
 	const workDir = makeWorkDir();
 	let probe;
@@ -581,16 +640,7 @@ export async function handshake(subject, host, controlSet = {}) {
 		};
 	}
 	const got = probe.results[0];
-	let runtime = { name: host.env, version: "" };
 	if (got.phase === "describe" && got.ok === true) {
-		runtime = got.runtime;
-		if (runtime.name !== host.env) {
-			return {
-				ok: false,
-				facts,
-				reason: `host reports runtime ${runtime.name}, expected ${host.env}`,
-			};
-		}
 		const reported = got.describe || {};
 		if (
 			reported.id !== subject.manifest.id ||
@@ -599,28 +649,25 @@ export async function handshake(subject, host, controlSet = {}) {
 			return {
 				ok: false,
 				facts,
-				reason: `subject reports ${reported.id}@${reported.version}, declared ${subject.manifest.id}@${subject.manifest.version}`,
+				reason: `subject identity (id_b64 ${b64(reported.id)}, version_b64 ${b64(reported.version)}) differs from the declared ${subject.manifest.id}@${subject.manifest.version}`,
 			};
 		}
-		facts.host.runtime = { value: runtime, provenance: "host-reported" };
 		facts.load = { outcome: "loaded", provenance: "bridge-observed" };
 	} else if (got.phase === "load" || got.phase === "describe") {
 		facts.load = {
 			outcome: "failed",
-			error_class: got.error_class || "unknown",
-			message: got.message || "",
+			error_class_b64: b64(got.error_class || "unknown"),
+			message_b64: b64(got.message || ""),
 			provenance: "bridge-observed",
 		};
 	} else {
 		return {
 			ok: false,
 			facts,
-			reason: `unexpected load probe phase ${JSON.stringify(got.phase)}`,
+			reason: `unexpected load probe phase (${b64(JSON.stringify(got.phase))})`,
 		};
 	}
-	const runtimeLabel = runtime.version
-		? `${runtime.name} ${runtime.version}`
-		: host.env;
+	const runtimeLabel = `${runtime.name} ${runtime.version}`;
 	return {
 		ok: true,
 		facts,
@@ -708,24 +755,23 @@ export async function runCase(subject, host, request) {
 				{ holdMs: timeouts.holdMs, failure: fact },
 			);
 		}
-		const code =
-			fact.exit_code !== null && fact.exit_code > 0 && fact.exit_code < 256
-				? fact.exit_code
-				: 3;
-		throw new BridgeError(`host terminated abnormally: ${failure}`, code, {
+		// Only fatal signals are mirrored (by the driver); an exit code never
+		// is, so a host cannot choose a code the coordinator reads as an
+		// out-of-memory kill (137). The host's code is in the failure line.
+		throw new BridgeError(`host terminated abnormally: ${failure}`, 3, {
 			hostSignal: fact.signal,
 			failure: fact,
 		});
 	}
 	if (observed.results.length !== 1 || observed.malformed !== 0) {
 		throw new BridgeError(
-			`expected exactly one result line, got ${observed.results.length} (${observed.malformed} malformed): ${observed.stderr.trim().slice(0, 300)}`,
+			`expected exactly one result line, got ${observed.results.length} (${observed.malformed} malformed; host stderr_b64 ${b64(observed.stderr.trim().slice(0, 300))})`,
 		);
 	}
 	const got = observed.results[0];
 	if (got.phase === "load") {
 		process.stderr.write(
-			`js-host: subject failed to load: ${got.error_class}: ${got.message}\n`,
+			`js-host: subject failed to load (error_class_b64 ${b64(got.error_class)}, message_b64 ${b64(got.message)})\n`,
 		);
 		return {
 			...base,
@@ -735,12 +781,12 @@ export async function runCase(subject, host, request) {
 	}
 	if (got.threw) {
 		throw new BridgeError(
-			`subject threw ${got.error_class} during ${request.operation}: ${got.message}`,
+			`subject threw during ${request.operation} (error_class_b64 ${b64(got.error_class)}, message_b64 ${b64(got.message)})`,
 		);
 	}
 	if (got.phase !== "run") {
 		throw new BridgeError(
-			`unexpected result phase ${JSON.stringify(got.phase)}`,
+			`unexpected result phase (${b64(JSON.stringify(got.phase))})`,
 		);
 	}
 	if (got.ok === true) {
@@ -754,7 +800,7 @@ export async function runCase(subject, host, request) {
 		};
 		// canonical_value only for small outputs that are valid UTF-8; the
 		// digest and length are reported either way.
-		if (bytes.length > 0 && bytes.length <= 4096) {
+		if (bytes.length <= 4096) {
 			try {
 				response.canonical_value = new TextDecoder("utf-8", {
 					fatal: true,
@@ -781,7 +827,7 @@ export async function runCase(subject, host, request) {
 		: null;
 	if (mapped === null) {
 		throw new BridgeError(
-			`subject code ${JSON.stringify(got.code)} has no mapping in subject.json`,
+			`subject code (code_b64 ${b64(got.code)}) has no mapping in subject.json`,
 		);
 	}
 	return {

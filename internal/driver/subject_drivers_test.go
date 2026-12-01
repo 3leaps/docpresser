@@ -219,3 +219,65 @@ func TestUnsupportedCheckRejectsInvalidPhases(t *testing.T) {
 		})
 	}
 }
+
+// TestJSHostSubjectCannotSelectOOM runs js-host subjects that print the
+// phrases containment reads as an out-of-memory kill, or exit 137, through the
+// same client and containment path as docpresser run. Each must be recorded as
+// a crash, never as oom_killed.
+func TestJSHostSubjectCannotSelectOOM(t *testing.T) {
+	node := toolOrSkip(t, "node")
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	describe := `export function describe() { return { id: "oom-probe", version: "1.0.0" }; }` + "\n"
+	bodies := map[string]string{
+		"thrown out of memory":          `export function projectJcs() { throw new Error("out of memory"); }`,
+		"thrown MemoryError":            `export function projectJcs() { const e = new Error("x"); e.name = "MemoryError"; throw e; }`,
+		"stderr Cannot allocate memory": `export function projectJcs() { console.error("Cannot allocate memory"); process.exit(1); }`,
+		"unmapped code out of memory":   `export function projectJcs() { return { ok: false, code: "out of memory" }; }`,
+		"exit 137":                      `export function projectJcs() { process.exit(137); }`,
+	}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "entry.mjs"), []byte(describe+body+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			manifest := `{"id":"oom-probe","version":"1.0.0","entry":"entry.mjs","formats":["json"],"operations":["project_jcs"],"codes":{}}`
+			if err := os.WriteFile(filepath.Join(dir, "subject.json"), []byte(manifest), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			spec := specOf(t, "js-host", node, filepath.Join(root, "drivers", "js-host", "driver.mjs"),
+				"--subject", dir, "--env", "node")
+			client, err := NewClient(spec, "target")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := client.Handshake(context.Background()); err != nil {
+				t.Fatalf("handshake: %v", err)
+			}
+			raw := []byte("[1]")
+			sum := sha256.Sum256(raw)
+			pc := model.PackCase{
+				CaseID:      "oom." + name,
+				Format:      "json",
+				Axis:        "correctness",
+				Operation:   "project_jcs",
+				InputPath:   "inputs/json/oom.json",
+				InputSHA256: hex.EncodeToString(sum[:]),
+				InputBytes:  int64(len(raw)),
+			}
+			obs, err := client.ExecuteCase(context.Background(), pc, raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if obs.Status != "crash_signal" {
+				t.Fatalf("status %q (exit %d, signal %q), want crash_signal", obs.Status, obs.ExitCode, obs.Signal)
+			}
+			if obs.ExitCode != 3 {
+				t.Fatalf("exit code %d, want the driver's crash exit 3", obs.ExitCode)
+			}
+		})
+	}
+}

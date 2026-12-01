@@ -161,49 +161,6 @@ function escapeCut(s) {
 	return out;
 }
 
-function runtimeFacts() {
-	const g = globalThis;
-	if (
-		typeof g.Bun !== "undefined" &&
-		g.Bun &&
-		typeof g.Bun.version === "string"
-	) {
-		return [
-			["name", "bun"],
-			["version", g.Bun.version],
-		];
-	}
-	if (
-		typeof g.Deno !== "undefined" &&
-		g.Deno &&
-		g.Deno.version &&
-		typeof g.Deno.version.deno === "string"
-	) {
-		return [
-			["name", "deno"],
-			["version", g.Deno.version.deno],
-			["v8", String(g.Deno.version.v8)],
-		];
-	}
-	if (
-		typeof g.process !== "undefined" &&
-		g.process &&
-		g.process.versions &&
-		typeof g.process.versions.node === "string"
-	) {
-		return [
-			["name", "node"],
-			["version", g.process.versions.node],
-			["v8", String(g.process.versions.v8)],
-		];
-	}
-	return [
-		["name", "unknown"],
-		["version", ""],
-	];
-}
-
-const runtime = runtimeFacts();
 const input = base64Decode(inputBase64);
 const functionName = operation === "project_jcs" ? "projectJcs" : null;
 
@@ -233,7 +190,6 @@ if (subject !== null) {
 						["version", version === null ? "" : version],
 					],
 				],
-				["runtime", runtime],
 			]);
 		} catch (err) {
 			const facts = errorFacts(err);

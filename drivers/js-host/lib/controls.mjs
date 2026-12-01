@@ -45,6 +45,20 @@ try {
 `,
 };
 
+// The runtime probe reports the host's name and version from a process that
+// runs nothing else (in particular, never subject code).
+export const RUNTIME_PROBE_SOURCE = `const g = globalThis;
+let facts = { name: "unknown", version: "" };
+if (typeof g.Bun !== "undefined" && g.Bun && typeof g.Bun.version === "string") {
+	facts = { name: "bun", version: g.Bun.version };
+} else if (typeof g.Deno !== "undefined" && g.Deno && g.Deno.version && typeof g.Deno.version.deno === "string") {
+	facts = { name: "deno", version: g.Deno.version.deno, v8: String(g.Deno.version.v8) };
+} else if (typeof g.process !== "undefined" && g.process && g.process.versions && typeof g.process.versions.node === "string") {
+	facts = { name: "node", version: g.process.versions.node, v8: String(g.process.versions.v8) };
+}
+console.log("JSHOST:__NONCE__:" + JSON.stringify(facts));
+`;
+
 const RAN = {
 	"trivial-module": { outcome: "ran", evidence: 42 },
 	"wasm-compile": { outcome: "ran", evidence: true },

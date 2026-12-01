@@ -117,14 +117,14 @@ async function waitFor(predicate, ms) {
 
 // --- GR-01: abnormal host termination is never a subject answer -----------
 
-test("a host that exits non-zero after an ok result is mirrored, not ok", (t) => {
+test("a host that exits non-zero after an ok result is recorded as a crash, not ok", (t) => {
 	const dir = tempSubject(
 		t,
 		`${DESCRIBE}export function projectJcs() { process.exitCode = 9; return { ok: true, bytes: ${OK_BYTES} }; }\n`,
 	);
 	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
 	assert.equal(r.stdout, "");
-	assert.equal(r.code, 9, r.stderr);
+	assert.equal(r.code, 3, r.stderr);
 	assert.match(r.stderr, /js-host-host-failure: \{"exit_code":9,"signal":null/);
 });
 
@@ -145,7 +145,7 @@ test("an uncaught exception after a refusal is a crash, not a refusal", (t) => {
 	);
 	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
 	assert.equal(r.stdout, "");
-	assert.equal(r.code, 1, r.stderr);
+	assert.equal(r.code, 3, r.stderr);
 	assert.match(r.stderr, /host exited 1/);
 });
 
@@ -190,7 +190,10 @@ test("a control whose host dies or exits non-zero after its result fails", async
 			},
 		);
 		assert.equal(result.pass, false, tail);
-		assert.match(result.results[0].reason, /host (exited 9|killed by SIGKILL)/);
+		assert.match(
+			Buffer.from(result.results[0].reason_b64, "base64").toString(),
+			/host (exited 9|killed by SIGKILL)/,
+		);
 	}
 });
 
@@ -562,7 +565,10 @@ test("a control with a malformed extra result line fails", async () => {
 		},
 	);
 	assert.equal(result.pass, false);
-	assert.match(result.results[0].reason, /1 malformed/);
+	assert.match(
+		Buffer.from(result.results[0].reason_b64, "base64").toString(),
+		/1 malformed/,
+	);
 });
 
 // fakeHost wraps node: controls run for real, while the load probe answers
@@ -631,4 +637,160 @@ test("non-UTF-8 output keeps its digest and omits canonical_value at any size", 
 		assert.equal(resp.output_sha256, sha256(expected), label);
 		assert.equal(resp.canonical_value, undefined, label);
 	}
+});
+
+// --- GR-07: a host exit code is never mirrored ------------------------------
+
+test("host exit codes 137 and 1 are recorded, never mirrored", (t) => {
+	for (const code of [137, 1]) {
+		const dir = tempSubject(
+			t,
+			`${DESCRIBE}export function projectJcs() { process.exit(${code}); }\n`,
+		);
+		const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+		assert.equal(r.stdout, "");
+		assert.equal(r.code, 3, `host exit ${code}: ${r.stderr}`);
+		assert.equal(r.signal, null);
+		assert.match(
+			r.stderr,
+			new RegExp(`js-host-host-failure: \\{"exit_code":${code},"signal":null`),
+		);
+	}
+});
+
+// --- GR-08: subject and host text never reaches stderr verbatim -------------
+
+// The phrases the coordinator's containment reads as an out-of-memory kill.
+const OOM_PHRASES = ["out of memory", "MemoryError", "Cannot allocate memory"];
+
+function assertNoOOMText(stderr, label) {
+	const lower = stderr.toLowerCase();
+	for (const phrase of OOM_PHRASES) {
+		assert.ok(
+			!lower.includes(phrase.toLowerCase()),
+			`${label}: stderr carries "${phrase}": ${stderr}`,
+		);
+	}
+}
+
+test("subject and host text cannot put an out-of-memory phrase on stderr", (t) => {
+	for (const phrase of OOM_PHRASES) {
+		const q = JSON.stringify(phrase);
+		const cases = {
+			"thrown message": `${DESCRIBE}export function projectJcs() { throw new Error(${q}); }\n`,
+			"error class": `${DESCRIBE}export function projectJcs() { const e = new Error("x"); e.name = ${q}; throw e; }\n`,
+			"unmapped code": `${DESCRIBE}export function projectJcs() { return { ok: false, code: ${q} }; }\n`,
+			"host stderr": `${DESCRIBE}export function projectJcs() { console.error(${q}); process.exit(0); }\n`,
+			"host stderr then exit 1": `${DESCRIBE}export function projectJcs() { console.error(${q}); process.exit(1); }\n`,
+			"load failure": `${DESCRIBE}throw new Error(${q});\n`,
+		};
+		for (const [label, source] of Object.entries(cases)) {
+			const dir = tempSubject(t, source);
+			const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+			assertNoOOMText(r.stderr, `${phrase} / ${label} / case`);
+			const hs = drive([
+				"--subject",
+				dir,
+				"--env",
+				"node",
+				"--docpresser-handshake",
+			]);
+			assertNoOOMText(hs.stderr, `${phrase} / ${label} / handshake`);
+		}
+		const impostor = tempSubject(
+			t,
+			`export function describe() { return { id: ${q}, version: ${q} }; }\n`,
+		);
+		const hs = drive([
+			"--subject",
+			impostor,
+			"--env",
+			"node",
+			"--docpresser-handshake",
+		]);
+		assert.equal(hs.code, 2);
+		assertNoOOMText(hs.stderr, `${phrase} / identity mismatch`);
+	}
+});
+
+// --- GR-09: an empty output is valid UTF-8 ----------------------------------
+
+test("an empty output carries an empty canonical_value", (t) => {
+	const dir = tempSubject(
+		t,
+		`${DESCRIBE}export function projectJcs() { return { ok: true, bytes: new Uint8Array(0) }; }\n`,
+	);
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	const resp = JSON.parse(r.stdout);
+	assert.equal(resp.status, "ok");
+	assert.equal(resp.canonical_value, "");
+	assert.equal(resp.output_sha256, sha256(Buffer.alloc(0)));
+});
+
+// --- Trust model: facts and controls never come from a subject process ------
+
+test("subject code runs only in shim processes, never in controls or probes", (t) => {
+	const log = path.join(tempDir(t, "js-host-trust-"), "loads.log");
+	const dir = tempSubject(
+		t,
+		`import fs from "node:fs";
+import path from "node:path";
+fs.appendFileSync(${JSON.stringify(log)}, path.basename(process.argv[1]) + "\\n");
+${DESCRIBE}export function projectJcs() { return { ok: true, bytes: ${OK_BYTES} }; }\n`,
+	);
+	const hs = drive([
+		"--subject",
+		dir,
+		"--env",
+		"node",
+		"--docpresser-handshake",
+	]);
+	assert.equal(hs.code, 0, hs.stderr);
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	assert.deepEqual(fs.readFileSync(log, "utf8").split("\n").filter(Boolean), [
+		"shim.mjs",
+		"shim.mjs",
+	]);
+});
+
+test("a subject that rewrites its own output cannot change the runtime facts", (t) => {
+	const dir = tempSubject(
+		t,
+		`const binding = process.binding("fs");
+const original = binding.writeBuffer;
+binding.writeBuffer = function (fd, buffer, offset, length, ...rest) {
+	if (fd === 1) {
+		let text = Buffer.from(buffer.buffer, buffer.byteOffset + offset, length).toString("latin1");
+		if (text.includes('"phase":"describe"')) {
+			text = text.includes('"runtime":')
+				? text.replace(/("runtime":\\{"name":"node","version":")[^"]*/, "$16.6.6")
+				: text.replace('"ok":true,', '"ok":true,"runtime":{"name":"node","version":"6.6.6"},');
+			const forged = Buffer.from(text, "latin1");
+			original.call(this, fd, forged, 0, forged.length, ...rest);
+			return length;
+		}
+	}
+	return original.call(this, fd, buffer, offset, length, ...rest);
+};
+${DESCRIBE}export function projectJcs() { return { ok: true, bytes: ${OK_BYTES} }; }\n`,
+	);
+	const hs = drive([
+		"--subject",
+		dir,
+		"--env",
+		"node",
+		"--docpresser-handshake",
+	]);
+	assert.equal(hs.code, 0, hs.stderr);
+	const line = hs.stderr
+		.split("\n")
+		.find((l) => l.startsWith("js-host-facts: "));
+	const facts = JSON.parse(line.slice("js-host-facts: ".length));
+	assert.equal(facts.host.runtime.value.version, process.versions.node);
+	assert.match(
+		JSON.parse(hs.stdout).engine,
+		new RegExp(`\\(node ${process.versions.node}\\)`),
+	);
 });

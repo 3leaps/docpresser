@@ -49,22 +49,31 @@ target; its entry module lists what it does and does not check.
 The handshake:
 
 1. runs the environment controls (below) under the host;
-2. loads the subject once and checks that `describe()` matches
+2. runs a runtime probe, a module that only reports the runtime's name and
+   version;
+3. loads the subject once and checks that `describe()` matches
    `subject.json`;
-3. prints the handshake reply on stdout.
+4. prints the handshake reply on stdout.
 
-A load probe whose host exits non-zero or by a signal, or that returns
-anything other than exactly one well-formed result line, refuses the
+A runtime or load probe whose host exits non-zero or by a signal, or that
+returns anything other than exactly one well-formed result line, refuses the
 handshake.
 
 The coordinator rejects unknown handshake fields, so the recorded facts go to
 stderr as one JSON line prefixed `js-host-facts: `: the environment, host
 binary path and sha256, command line, environment keys, runtime name and
-version as reported by the host, subject identity, entry name and entry
+version as reported by the runtime probe, subject identity, entry name and entry
 sha256, the load outcome, the load probe's exit status, and every control
 result with its host's exit status. Each fact carries its provenance
 (`declared`, `bridge-observed` or `host-reported`). `docpresser run` does not
 record stderr; copy the line into the run's packet.
+
+Text that comes from a subject or a host (error messages and classes,
+refusal codes, host stderr, control output and reasons) is base64-encoded in
+`*_b64` fields wherever the driver writes it to stderr, in the facts line,
+the host failure line and its own error messages. The coordinator reads
+certain phrases on a driver's stderr (for example "out of memory") as an
+out-of-memory kill, and a subject must not be able to select that verdict.
 
 A subject that fails to load does not fail the handshake. The load outcome
 and error class are recorded in the facts line, and every case is answered
@@ -86,6 +95,23 @@ environment.
 | `new WebAssembly.Module` (8-byte empty module) | runs: `true`       | runs: `true`       | runs: `true`       |
 | indirect `eval` and `new Function`             | runs: `5`          | runs: `5`          | runs: `5`          |
 | `import("node:fs")`                            | runs: `"function"` | runs: `"function"` | runs: `"function"` |
+
+## Trust model
+
+A subject is trusted only for its own answer. It computes its result, so a
+subject that rewrites its own result line gains nothing it could not get by
+returning those bytes; the answer is judged against the pack's expectations.
+The hardening of the result path (below) protects against accidental
+interference, such as a subject writing to the console. It is not a security
+boundary against a deliberately adversarial subject, which shares the host
+process and can, for example, replace Node's internal write binding.
+
+What the subject cannot influence is everything else the driver reports. The
+facts line, the control results and the runtime facts are produced by the
+driver and by host processes that never load subject code: each control and
+the runtime probe runs alone in a fresh directory without the subject. Other
+cases run in their own host processes, and the process-tree and exit-status
+rules below hold whatever the subject does.
 
 ## Cases
 
@@ -132,7 +158,8 @@ isolation is outside this driver.
 
 - Output: the bridge computes `output_sha256` and `output_bytes`. It also
   sets `canonical_value` when the output is 4096 bytes or fewer and valid
-  UTF-8; otherwise `canonical_value` is omitted.
+  UTF-8, including an empty output (`""`); otherwise `canonical_value` is
+  omitted.
 - Refusal: `status: "error"`, with `error_phase` and `error_code` from the
   subject's code map. The v0 observation schema has no `value` phase, so
   value-class refusals (`lone_surrogate`, `noncharacter`,
@@ -141,8 +168,10 @@ isolation is outside this driver.
 - Unsupported operation or format: answered without starting the host.
 - Abnormal host termination is never an answer, whatever the host printed.
   The driver writes the host's status to stderr as one line prefixed
-  `js-host-host-failure: ` and mirrors it: it dies by the same signal, or
-  exits with the same code, so the coordinator records the host's crash.
+  `js-host-host-failure: `. A host killed by a fatal signal is mirrored: the
+  driver dies by the same signal. A host exit code is never mirrored: the
+  driver exits 3, so a host cannot choose a code the coordinator reads as an
+  out-of-memory kill (137). The host's code is in the failure line.
 - Not a subject answer: a subject exception, an unmapped code, a malformed
   result, or a missing result exits 3 with no stdout, so the run records a
   crash rather than a refusal.
