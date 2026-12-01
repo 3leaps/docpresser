@@ -6,6 +6,6 @@
   "description": "Standalone docpresser subject driver that runs pure ES-module subjects under node, deno or bun",
   "license": "MIT OR Apache-2.0",
   "scripts": {
-    "test": "node --test test/bridge.test.mjs test/hardening.test.mjs"
+    "test": "node --test test/bridge.test.mjs test/hardening.test.mjs; status=$?; node test/check-no-supervisors.mjs || status=1; exit $status"
   }
 }

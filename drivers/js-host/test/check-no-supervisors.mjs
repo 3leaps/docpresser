@@ -1,0 +1,15 @@
+// Suite-level leak check, run after all test files: no supervisor of this
+// checkout may still be running. Any that are found are reported, their
+// process groups are killed (they run this checkout's exact supervisor path),
+// and the check fails.
+import { killGroups, settle, supervisors } from "./processes.mjs";
+
+const left = await settle(supervisors, 3000);
+if (left.length > 0) {
+	process.stderr.write(
+		`js-host tests left ${left.length} supervisor(s) running: ${JSON.stringify(left)}\n`,
+	);
+	killGroups(left);
+	process.exit(1);
+}
+process.stdout.write("[ok] no js-host supervisor left running\n");

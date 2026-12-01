@@ -10,10 +10,16 @@
 // - When the host exits, the supervisor writes { exit_code, signal } to fd 3
 //   and then kills its whole process group, including any descendant that
 //   still holds the output pipes.
-// - When its stdin closes before that (the bridge exited or was killed), it
-//   kills the group at once.
+// - When the bridge goes away first (exited or killed), it kills the group at
+//   once. It watches for that two independent ways: its stdin from the
+//   bridge ending, closing or failing, and a poll of the bridge's pid
+//   (passed as --bridge-pid) and of its own parent pid.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+
+const flag = process.argv.indexOf("--bridge-pid");
+const bridgePid = flag >= 0 ? Number(process.argv[flag + 1]) : 0;
+const initialParent = process.ppid;
 
 function killGroup() {
 	try {
@@ -70,5 +76,24 @@ process.stdin.on("data", (chunk) => {
 		start(JSON.parse(buffered.slice(0, newline)));
 	}
 });
+function alive(pid) {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (err) {
+		return err.code === "EPERM";
+	}
+}
+
+if (!(bridgePid > 0)) {
+	killGroup();
+}
+setInterval(() => {
+	if (process.ppid !== initialParent || !alive(bridgePid)) {
+		killGroup();
+	}
+}, 100);
+
 process.stdin.on("end", killGroup);
+process.stdin.on("close", killGroup);
 process.stdin.on("error", killGroup);

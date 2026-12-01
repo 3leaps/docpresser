@@ -120,8 +120,10 @@ Each host runs under a small supervisor (`lib/supervisor.mjs`) that leads its
 own process group. When the host exits, the supervisor reports its exit
 status on a separate pipe and kills the whole group, so a descendant that
 still holds the output pipes cannot delay or outlive the case. If the driver
-itself goes away, including by `SIGKILL` from the coordinator, the
-supervisor's stdin closes and it kills the group. The driver also kills every
+itself goes away, including by `SIGKILL` from the coordinator, the supervisor
+kills the group. It notices in two independent ways: its stdin from the
+driver ends, closes or fails, and a 100 ms poll finds the driver's pid
+(passed as `--bridge-pid`) gone or its own parent changed. The driver also kills every
 live group when it exits or receives `SIGTERM`, `SIGINT` or `SIGHUP`. A host
 that leaves its process group on purpose (`setsid`) is not contained; OS-level
 isolation is outside this driver.
@@ -156,4 +158,8 @@ isolation is outside this driver.
 make driver-js-host
 ```
 
-Deno and Bun cases are skipped when those runtimes are not installed.
+Deno and Bun cases are skipped when those runtimes are not installed. Each
+test file fails if a supervisor outlives the driver that started it, and the
+target then fails if any supervisor of this checkout is still running. Tests
+clean up only the processes they recorded, or groups led by this checkout's
+supervisor.

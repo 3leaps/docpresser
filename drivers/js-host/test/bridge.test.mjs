@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -17,6 +17,16 @@ import {
 	runControls,
 } from "../lib/bridge.mjs";
 import { CONTROL_EXPECTATIONS, CONTROL_SOURCES } from "../lib/controls.mjs";
+import { killGroups, killPids, orphans, settle } from "./processes.mjs";
+
+// No supervisor may outlive the bridge that started it. Other test files run
+// in parallel, so only orphans (bridge gone) are counted here; the suite-level
+// check after all files requires that none are left at all.
+after(async () => {
+	const left = await settle(orphans, 3000);
+	killGroups(left);
+	assert.deepEqual(left, [], "orphaned js-host supervisors");
+});
 
 const DRIVER = path.join(
 	path.dirname(path.dirname(fileURLToPath(import.meta.url))),
@@ -296,6 +306,7 @@ test("the bridge deadline kills a hung host group, then exits 124", (t) => {
 	assert.equal(r.code, 124, r.stderr);
 	assert.equal(r.stdout, "");
 	const pgid = Number(/killed host group (\d+)/.exec(r.stderr)[1]);
+	t.after(() => killGroups([{ pid: pgid, pgid }]));
 	assert.throws(() => process.kill(-pgid, 0), { code: "ESRCH" });
 });
 

@@ -267,12 +267,16 @@ export function runHost(
 	maxStdoutBytes = 256 * 1024 * 1024,
 ) {
 	return new Promise((resolve) => {
-		const supervisor = spawn(process.execPath, [SUPERVISOR_PATH], {
-			cwd: workDir,
-			env: {},
-			detached: true,
-			stdio: ["pipe", "pipe", "pipe", "pipe"],
-		});
+		const supervisor = spawn(
+			process.execPath,
+			[SUPERVISOR_PATH, "--bridge-pid", String(process.pid)],
+			{
+				cwd: workDir,
+				env: {},
+				detached: true,
+				stdio: ["pipe", "pipe", "pipe", "pipe"],
+			},
+		);
 		const pgid = supervisor.pid;
 		if (pgid !== undefined) {
 			liveGroups.add(pgid);

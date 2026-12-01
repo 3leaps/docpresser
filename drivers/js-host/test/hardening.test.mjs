@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -19,6 +19,16 @@ import {
 	runHost,
 } from "../lib/bridge.mjs";
 import { CONTROL_EXPECTATIONS } from "../lib/controls.mjs";
+import { killGroups, killPids, orphans, settle } from "./processes.mjs";
+
+// No supervisor may outlive the bridge that started it. Other test files run
+// in parallel, so only orphans (bridge gone) are counted here; the suite-level
+// check after all files requires that none are left at all.
+after(async () => {
+	const left = await settle(orphans, 3000);
+	killGroups(left);
+	assert.deepEqual(left, [], "orphaned js-host supervisors");
+});
 
 const DRIVER = path.join(
 	path.dirname(path.dirname(fileURLToPath(import.meta.url))),
@@ -302,6 +312,28 @@ export function projectJcs() {
 
 // --- GR-03: nothing from the host's process group outlives the case -------
 
+// recordTree reads the pids a tree subject wrote and registers their cleanup:
+// the host, its grandchild and the host's process group (the supervisor's).
+function recordTree(t, pidFile) {
+	const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"));
+	const pgid = Number(
+		spawnSync("ps", ["-o", "pgid=", "-p", String(pids.host)], {
+			encoding: "utf8",
+		}).stdout.trim(),
+	);
+	t.after(() => {
+		killPids([pids.host, pids.grandchild]);
+		if (pgid > 1 && pgid !== process.pid) {
+			try {
+				process.kill(-pgid, "SIGKILL");
+			} catch {
+				// already gone
+			}
+		}
+	});
+	return pids;
+}
+
 function treeSubject(t, pidFile, after) {
 	return tempSubject(
 		t,
@@ -328,7 +360,7 @@ test("a descendant holding the output pipes is killed when the host exits", asyn
 	assert.ok(Date.now() - started < 3000, "a descendant delayed completion");
 	assert.equal(r.code, 0, r.stderr);
 	assert.equal(JSON.parse(r.stdout).status, "ok");
-	const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"));
+	const pids = recordTree(t, pidFile);
 	assert.ok(
 		await waitFor(() => isDead(pids.grandchild), 2000),
 		"grandchild alive",
@@ -357,6 +389,7 @@ test("on the deadline the whole tree dies while the driver still waits", async (
 	child.stderr.on("data", (c) => {
 		stderr += c;
 	});
+	t.after(() => killPids([child.pid]));
 	const exited = new Promise((resolve) =>
 		child.on("exit", (code) => resolve(code)),
 	);
@@ -365,7 +398,7 @@ test("on the deadline the whole tree dies while the driver still waits", async (
 		await waitFor(() => fs.existsSync(pidFile), 5000),
 		"host never started",
 	);
-	const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"));
+	const pids = recordTree(t, pidFile);
 	// The bridge kills the group at 600 ms and then waits until about 2.8 s.
 	// The tree must be gone while the driver is still alive, because a
 	// coordinator's SIGKILL of the driver would skip its exit cleanup.
@@ -412,7 +445,7 @@ setInterval(() => process.stdout.write("x".repeat(65536)), 1);
 		"overflow did not end the run at once",
 	);
 	assert.equal(observed.overflow, true);
-	const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"));
+	const pids = recordTree(t, pidFile);
 	assert.ok(
 		await waitFor(() => isDead(pids.grandchild), 2000),
 		"grandchild alive",
@@ -431,13 +464,14 @@ for (const killSignal of ["SIGKILL", "SIGTERM"]) {
 				stdio: ["pipe", "ignore", "ignore"],
 			},
 		);
+		t.after(() => killPids([child.pid]));
 		child.stdin.end(request("[1]", { budgets: { max_wall_ms: 60000 } }));
 		assert.ok(
 			await waitFor(() => fs.existsSync(pidFile), 10000),
 			"host never started",
 		);
 		await new Promise((r) => setTimeout(r, 100));
-		const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"));
+		const pids = recordTree(t, pidFile);
 		const exited = new Promise((resolve) =>
 			child.on("exit", (code, sig) => resolve(sig)),
 		);
