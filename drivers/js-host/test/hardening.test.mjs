@@ -336,24 +336,51 @@ test("a descendant holding the output pipes is killed when the host exits", asyn
 	assert.ok(isDead(pids.host), "host alive");
 });
 
-test("on the deadline the whole tree dies and the case directory is removed", async (t) => {
+test("on the deadline the whole tree dies while the driver still waits", async (t) => {
 	const pidFile = path.join(tempDir(t, "js-host-pids-"), "pids.json");
 	const tmp = tempDir(t, "js-host-tmp-");
 	const dir = treeSubject(t, pidFile, "for (;;) {}");
 	const started = Date.now();
-	const r = drive(
-		["--subject", dir, "--env", "node"],
-		request("[1]", { budgets: { max_wall_ms: 800 } }),
-		{ ...process.env, TMPDIR: tmp },
+	const child = spawn(
+		process.execPath,
+		[DRIVER, "--subject", dir, "--env", "node"],
+		{
+			stdio: ["pipe", "pipe", "pipe"],
+			env: { ...process.env, TMPDIR: tmp },
+		},
 	);
-	assert.ok(Date.now() - started < 6000, "completion was not bounded");
-	assert.equal(r.code, 124, r.stderr);
-	const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"));
+	let stdout = "";
+	let stderr = "";
+	child.stdout.on("data", (c) => {
+		stdout += c;
+	});
+	child.stderr.on("data", (c) => {
+		stderr += c;
+	});
+	const exited = new Promise((resolve) =>
+		child.on("exit", (code) => resolve(code)),
+	);
+	child.stdin.end(request("[1]", { budgets: { max_wall_ms: 800 } }));
 	assert.ok(
-		await waitFor(() => isDead(pids.grandchild), 2000),
-		"grandchild alive",
+		await waitFor(() => fs.existsSync(pidFile), 5000),
+		"host never started",
 	);
-	assert.ok(await waitFor(() => isDead(pids.host), 2000), "host alive");
+	const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"));
+	// The bridge kills the group at 600 ms and then waits until about 2.8 s.
+	// The tree must be gone while the driver is still alive, because a
+	// coordinator's SIGKILL of the driver would skip its exit cleanup.
+	assert.ok(
+		await waitFor(() => isDead(pids.host) && isDead(pids.grandchild), 1500),
+		"tree alive after the deadline",
+	);
+	assert.equal(
+		child.exitCode,
+		null,
+		"the driver did not wait past the wall time",
+	);
+	assert.equal(await exited, 124, stderr);
+	assert.ok(Date.now() - started < 6000, "completion was not bounded");
+	assert.equal(stdout, "");
 	assert.deepEqual(fs.readdirSync(tmp), []);
 });
 
@@ -379,7 +406,11 @@ setInterval(() => process.stdout.write("x".repeat(65536)), 1);
 		20000,
 		1024 * 1024,
 	);
-	assert.ok(Date.now() - started < 5000, "overflow did not end the run");
+	// Well inside the 2-second close grace: the group is killed at once.
+	assert.ok(
+		Date.now() - started < 1500,
+		"overflow did not end the run at once",
+	);
 	assert.equal(observed.overflow, true);
 	const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"));
 	assert.ok(
