@@ -12,6 +12,7 @@ Each directory under `drivers/` is an **independent, standalone subject driver**
 | `drivers/go-yamlv3/`       | `go-yamlv3`                                                            | Baseline | Go (`gopkg.in/yaml.v3`)                                                                | `cd drivers/go-yamlv3 && go build -o ../../bin/driver-go-yamlv3 .`       |
 | `drivers/python-yaml/`     | `python-pyyaml-safe` / `python-pyyaml-csafe` / `python-builtin-yaml11` | Baseline | Python 3 (`PyYAML SafeLoader`, `CSafeLoader`, built-in YAML 1.1 parser)                | `python3 drivers/python-yaml/driver.py --engine pyyaml-safe`             |
 | `drivers/node-yaml/`       | `node-yaml`                                                            | Baseline | Node.js (`js-yaml`, required / native JCS)                                             | `node drivers/node-yaml/driver.mjs`                                      |
+| `drivers/js-host/`         | `baseline-jcs` (bundled); other subjects by adapter directory          | Baseline | JavaScript ES-module subject under `node`, `deno` or `bun` (`--env`)                   | `node drivers/js-host/driver.mjs --subject baseline-jcs --env node`      |
 
 ## Wire Protocol (`docpresser-driver/v0`)
 

@@ -131,6 +131,10 @@ func subjectDrivers() []subjectDriver {
 		{name: "node-yaml", spec: func(t *testing.T, root string) string {
 			return specOf(t, "node-yaml", toolOrSkip(t, "node"), filepath.Join(root, "drivers", "node-yaml", "driver.mjs"))
 		}},
+		{name: "js-host", spec: func(t *testing.T, root string) string {
+			return specOf(t, "js-host", toolOrSkip(t, "node"), filepath.Join(root, "drivers", "js-host", "driver.mjs"),
+				"--subject", "baseline-jcs", "--env", "node")
+		}},
 	}
 }
 

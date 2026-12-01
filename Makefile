@@ -1,5 +1,5 @@
 .PHONY: all help bootstrap bootstrap-force hooks-ensure tools sync dependencies verify-dependencies version version-set version-bump-major version-bump-minor version-bump-patch
-.PHONY: check lint test driver-yamlprims-rust driver-serde-yaml-rust build install build-all clean fmt fmt-check check-all precommit prepush pr-final license-audit license-check license-check-test content-check
+.PHONY: check lint test driver-yamlprims-rust driver-serde-yaml-rust driver-js-host build install build-all clean fmt fmt-check check-all precommit prepush pr-final license-audit license-check license-check-test content-check
 .PHONY: release-check release-prepare release-build doctor validate-app-identity
 .PHONY: sync-embedded-identity verify-embedded-identity test-standalone-binary cdrl-verify test-cdrl-verify
 .PHONY: verify-toolchain
@@ -342,6 +342,9 @@ driver-yamlprims-rust:  ## Build and test the Rust yamlprims driver from its com
 
 driver-serde-yaml-rust:  ## Build and test the Rust serde_yaml driver from its committed Cargo.lock
 	cd drivers/serde-yaml-rust && cargo build --release --locked && cargo test --release --locked
+
+driver-js-host:  ## Test the JavaScript runtime-host driver (deno and bun cases are skipped when not installed)
+	cd drivers/js-host && node --test test/bridge.test.mjs
 
 lint:  ## Run lint checks with goneat
 	@if [ -z "$(GONEAT_BIN)" ]; then echo "❌ goneat not found. Run 'make bootstrap' first."; exit 1; fi
