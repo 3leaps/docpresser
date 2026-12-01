@@ -17,6 +17,7 @@ import {
 	runControls,
 } from "../lib/bridge.mjs";
 import { CONTROL_EXPECTATIONS, CONTROL_SOURCES } from "../lib/controls.mjs";
+import { message, record } from "./lines.mjs";
 import { killGroups, killPids, orphans, settle } from "./processes.mjs";
 
 // No supervisor may outlive the bridge that started it. Other test files run
@@ -47,9 +48,7 @@ function drive(args, stdin = "") {
 }
 
 function facts(stderr) {
-	const line = stderr.split("\n").find((l) => l.startsWith("js-host-facts: "));
-	assert.ok(line, `no facts line in: ${stderr}`);
-	return JSON.parse(line.slice("js-host-facts: ".length));
+	return record(stderr, "js-host-facts: ");
 }
 
 function request(input, extra = {}) {
@@ -265,10 +264,7 @@ test("a subject that fails to load is recorded, not run", (t) => {
 	assert.equal(hs.code, 0, hs.stderr);
 	const f = facts(hs.stderr);
 	assert.equal(f.load.outcome, "failed");
-	assert.equal(
-		Buffer.from(f.load.error_class_hex, "hex").toString(),
-		"TypeError",
-	);
+	assert.equal(f.load.error_class, "TypeError");
 	const r = drive(["--subject", dir, "--env", "node"], request("1"));
 	assert.equal(r.code, 0, r.stderr);
 	const resp = JSON.parse(r.stdout);
@@ -290,7 +286,13 @@ test("a subject reporting another identity than it declares fails the handshake"
 	]);
 	assert.equal(r.code, 2);
 	assert.equal(r.stdout, "");
-	assert.match(r.stderr, /declared test-subject@1.0.0/);
+	const refused = message(r.stderr, "handshake refused");
+	assert.equal(
+		refused.text,
+		"handshake refused: subject identity differs from subject.json",
+	);
+	assert.equal(refused.detail.declared_id, "test-subject");
+	assert.equal(refused.detail.reported_version, "9.9.9");
 });
 
 test("the bridge deadline kills a hung host group, then exits 124", (t) => {
@@ -308,7 +310,7 @@ test("the bridge deadline kills a hung host group, then exits 124", (t) => {
 	assert.ok(elapsed >= 2000, "the driver did not wait past the case wall time");
 	assert.equal(r.code, 124, r.stderr);
 	assert.equal(r.stdout, "");
-	const pgid = Number(/killed host group (\d+)/.exec(r.stderr)[1]);
+	const pgid = message(r.stderr, "host deadline exceeded").detail.host_group;
 	t.after(() => killGroups([{ pid: pgid, pgid }]));
 	assert.throws(() => process.kill(-pgid, 0), { code: "ESRCH" });
 });
@@ -321,12 +323,9 @@ test("subject failures that are not answers exit non-zero with no stdout", (t) =
 	let r = drive(["--subject", throwing, "--env", "node"], request("1"));
 	assert.equal(r.code, 3);
 	assert.equal(r.stdout, "");
-	assert.match(
-		r.stderr,
-		new RegExp(
-			`subject threw during project_jcs \\(error_class_hex ${Buffer.from("RangeError").toString("hex")}`,
-		),
-	);
+	const threw = message(r.stderr, "subject threw during the operation");
+	assert.equal(threw.detail.error_class, "RangeError");
+	assert.equal(threw.detail.operation, "project_jcs");
 
 	const unmapped = tempSubject(
 		t,
@@ -335,11 +334,9 @@ test("subject failures that are not answers exit non-zero with no stdout", (t) =
 	r = drive(["--subject", unmapped, "--env", "node"], request("1"));
 	assert.equal(r.code, 3);
 	assert.equal(r.stdout, "");
-	assert.match(
-		r.stderr,
-		new RegExp(
-			`code_hex ${Buffer.from("surprise").toString("hex")}\\) has no mapping`,
-		),
+	assert.equal(
+		message(r.stderr, "subject code has no mapping").detail.code,
+		"surprise",
 	);
 
 	const malformed = tempSubject(

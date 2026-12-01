@@ -14,11 +14,17 @@
 // exception, an unmapped refusal code, a missing result) exit non-zero with no
 // stdout, so they are recorded as a crash rather than as a refusal. When a host
 // terminates abnormally, the driver writes the host's status to stderr as a
-// line prefixed "js-host-host-failure: " (any host text in it hex-encoded).
-// A host killed by a signal in MIRRORED_SIGNALS is mirrored: the driver
-// re-raises that signal on itself. Any other abnormal termination, including
-// every non-zero host exit code, ends the driver with exit 3; the host's code
-// is only in the failure line.
+// line prefixed "js-host-host-failure: ". A host killed by a signal in
+// MIRRORED_SIGNALS is mirrored: the driver re-raises that signal on itself.
+// The case deadline is the one other exception: the driver kills the host
+// group, waits past the case's wall time, and exits 124. Any other abnormal
+// termination, including every non-zero host exit code, ends the driver with
+// exit 3; the host's code is only in the failure line.
+//
+// Every stderr line goes through lib/stderr.mjs, which writes messages as
+// driver-authored constants and every other value hex-encoded, so subject,
+// manifest or host text cannot put a phrase the coordinator classifies on
+// stderr. Node's own uncaught-error and warning output is routed there too.
 import fs from "node:fs";
 
 import {
@@ -28,6 +34,29 @@ import {
 	resolveHost,
 	runCase,
 } from "./lib/bridge.mjs";
+import { writeMessage, writeRecord } from "./lib/stderr.mjs";
+
+// Keys in the facts record whose values the driver authors from a fixed
+// vocabulary; every other string in it is hex-encoded.
+const FACTS_LITERAL_KEYS = new Set(["environment", "provenance", "outcome"]);
+
+// Node prints uncaught errors and warnings to stderr itself; route them
+// through the writer instead.
+process.removeAllListeners("warning");
+process.on("warning", (warning) => {
+	writeMessage("js-host: ", "runtime warning", {
+		name: warning?.name,
+		message: warning?.message,
+	});
+});
+for (const event of ["uncaughtException", "unhandledRejection"]) {
+	process.on(event, (err) => {
+		writeMessage("js-host: ", "unexpected driver error", {
+			error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+		});
+		process.exit(3);
+	});
+}
 
 function parseArgs(argv) {
 	const opts = { subject: null, env: null, handshake: false };
@@ -41,7 +70,9 @@ function parseArgs(argv) {
 			}
 			opts[arg.slice(2)] = argv[++i];
 		} else {
-			throw new BridgeError(`unknown argument ${JSON.stringify(arg)}`, 2);
+			throw new BridgeError("unknown argument", 2, {
+				detail: { argument: arg },
+			});
 		}
 	}
 	if (!opts.subject || !opts.env) {
@@ -59,9 +90,11 @@ async function main() {
 	const subject = loadSubject(opts.subject);
 	if (opts.handshake) {
 		const result = await handshake(subject, host);
-		process.stderr.write(`js-host-facts: ${JSON.stringify(result.facts)}\n`);
+		writeRecord("js-host-facts: ", result.facts, FACTS_LITERAL_KEYS);
 		if (!result.ok) {
-			throw new BridgeError(`handshake refused: ${result.reason}`, 2);
+			throw new BridgeError(`handshake refused: ${result.reason}`, 2, {
+				detail: result.detail,
+			});
 		}
 		process.stdout.write(`${JSON.stringify(result.reply)}\n`);
 		return;
@@ -97,13 +130,15 @@ function sleep(ms) {
 
 main().catch(async (err) => {
 	const bridgeError = err instanceof BridgeError ? err : null;
-	process.stderr.write(
-		`js-host: ${err instanceof Error ? err.message : String(err)}\n`,
-	);
+	if (bridgeError) {
+		writeMessage("js-host: ", bridgeError.message, bridgeError.detail);
+	} else {
+		writeMessage("js-host: ", "unexpected driver error", {
+			error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+		});
+	}
 	if (bridgeError?.failure) {
-		process.stderr.write(
-			`js-host-host-failure: ${JSON.stringify(bridgeError.failure)}\n`,
-		);
+		writeRecord("js-host-host-failure: ", bridgeError.failure);
 	}
 	if (bridgeError?.holdMs) {
 		await sleep(bridgeError.holdMs);

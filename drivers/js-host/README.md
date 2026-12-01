@@ -68,16 +68,25 @@ result with its host's exit status. Each fact carries its provenance
 (`declared`, `bridge-observed` or `host-reported`). `docpresser run` does not
 record stderr; copy the line into the run's packet.
 
-Text that comes from a subject or a host (error messages and classes,
-refusal codes, host stderr, control output and reasons, the V8 build string)
-is written as lowercase hexadecimal of its UTF-8 bytes, in `*_hex` fields,
-wherever the driver writes it to stderr: in the facts line, the host failure
-line and its own error messages. The coordinator reads the phrases "out of
-memory", "memoryerror" and "cannot allocate memory" on a driver's stderr,
-case-insensitively, as an out-of-memory kill, and a subject must not be able
-to select that verdict. The hexadecimal alphabet cannot spell those phrases;
-base64's alphabet can. The runtime version is recorded as text only when it
-is a plain `major.minor.patch` number.
+Every stderr line goes through one writer (`lib/stderr.mjs`). The
+coordinator reads the phrases "out of memory", "memoryerror" and "cannot
+allocate memory" on a driver's stderr, case-insensitively, as an
+out-of-memory kill, and nothing a subject, a subject adapter or a host
+provides may select that verdict. So:
+
+- messages are driver-authored constants;
+- every other value (subject and manifest text, paths, parse messages, host
+  and supervisor output) is written as lowercase hexadecimal of its UTF-8
+  bytes, in a field whose name ends in `_hex`. In the facts line this applies
+  to every string except the values of `environment`, `provenance` and
+  `outcome`, which the driver authors from a fixed vocabulary. Numbers,
+  booleans and null are written as they are;
+- as a final guard, a line that still contains a phrase is replaced by
+  `js-host: stderr line withheld {"line_hex":"..."}`.
+
+The hexadecimal alphabet cannot spell any phrase (base64's can). The list of
+phrases is checked against containment's by a Go test. Node's own warning and
+uncaught-error output is routed through the same writer.
 
 A subject that fails to load does not fail the handshake. The load outcome
 and error class are recorded in the facts line, and every case is answered

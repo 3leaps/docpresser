@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 
@@ -281,5 +283,40 @@ func TestJSHostSubjectCannotSelectOOM(t *testing.T) {
 				t.Fatalf("exit code %d, want the driver's crash exit 3", obs.ExitCode)
 			}
 		})
+	}
+}
+
+// TestJSHostClassifierPhrasesMatchContainment keeps the js-host driver's list
+// of stderr phrases (the ones its writer must never emit) identical to the
+// phrases containment reads as an out-of-memory kill.
+func TestJSHostClassifierPhrasesMatchContainment(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goSource, err := os.ReadFile(filepath.Join(root, "internal", "containment", "containment.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var containment []string
+	for _, m := range regexp.MustCompile(`strings\.Contains\(stderrStr, "([^"]+)"\)`).FindAllStringSubmatch(string(goSource), -1) {
+		containment = append(containment, m[1])
+	}
+	jsSource, err := os.ReadFile(filepath.Join(root, "drivers", "js-host", "lib", "stderr.mjs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := regexp.MustCompile(`(?s)CLASSIFIER_PHRASES = \[(.*?)\];`).FindStringSubmatch(string(jsSource))
+	if block == nil {
+		t.Fatal("CLASSIFIER_PHRASES not found in drivers/js-host/lib/stderr.mjs")
+	}
+	var driver []string
+	for _, m := range regexp.MustCompile(`"([^"]+)"`).FindAllStringSubmatch(block[1], -1) {
+		driver = append(driver, m[1])
+	}
+	sort.Strings(containment)
+	sort.Strings(driver)
+	if len(containment) == 0 || strings.Join(containment, "\n") != strings.Join(driver, "\n") {
+		t.Fatalf("js-host phrases %q, containment phrases %q", driver, containment)
 	}
 }

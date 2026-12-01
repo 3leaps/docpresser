@@ -13,6 +13,9 @@ import {
 	evaluateControl,
 	RUNTIME_PROBE_SOURCE,
 } from "./controls.mjs";
+import { hex, writeMessage } from "./stderr.mjs";
+
+export { hex };
 
 export const PROTOCOL_VERSION = "docpresser-driver/v0";
 
@@ -93,17 +96,10 @@ export class BridgeError extends Error {
 		this.hostSignal = extra.hostSignal || null;
 		this.holdMs = extra.holdMs || 0;
 		this.failure = extra.failure || null;
+		// Values behind the message. The message itself is a driver-authored
+		// constant; stderr.mjs encodes the detail.
+		this.detail = extra.detail || null;
 	}
-}
-
-// hex encodes text that comes from a subject or a host (messages, error
-// classes, codes, stderr) as lowercase hexadecimal of its UTF-8 bytes. Such
-// text is never written to the driver's stderr verbatim: the coordinator
-// matches phrases there ("out of memory", "memoryerror", "cannot allocate
-// memory", case-insensitively) when it classifies a run. The alphabet 0-9a-f
-// cannot spell any of them; base64's alphabet can.
-export function hex(text) {
-	return Buffer.from(String(text ?? ""), "utf8").toString("hex");
 }
 
 function sha256Hex(data) {
@@ -167,8 +163,9 @@ export function loadSubject(arg) {
 		dir = arg;
 	} else {
 		throw new BridgeError(
-			`--subject must be a bundled subject name or an absolute path: ${arg}`,
+			"--subject must be a bundled subject name or an absolute path",
 			2,
+			{ detail: { subject: arg } },
 		);
 	}
 	const manifestPath = path.join(dir, "subject.json");
@@ -176,7 +173,9 @@ export function loadSubject(arg) {
 	try {
 		manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
 	} catch (err) {
-		throw new BridgeError(`cannot read ${manifestPath}: ${err.message}`, 2);
+		throw new BridgeError("cannot read subject.json", 2, {
+			detail: { path: manifestPath, error: err.message },
+		});
 	}
 	for (const field of ["id", "version", "entry"]) {
 		if (typeof manifest[field] !== "string" || manifest[field] === "") {
@@ -207,8 +206,9 @@ export function loadSubject(arg) {
 			typeof mapped.kind !== "string"
 		) {
 			throw new BridgeError(
-				`subject.json: code ${code} has no valid {phase, kind} mapping`,
+				"subject.json: a code has no valid {phase, kind} mapping",
 				2,
+				{ detail: { code } },
 			);
 		}
 	}
@@ -224,10 +224,9 @@ export function loadSubject(arg) {
 	try {
 		entryBytes = fs.readFileSync(entryPath);
 	} catch (err) {
-		throw new BridgeError(
-			`cannot read subject entry ${entryPath}: ${err.message}`,
-			2,
-		);
+		throw new BridgeError("cannot read the subject entry", 2, {
+			detail: { path: entryPath, error: err.message },
+		});
 	}
 	return { dir, manifest, entryPath, entrySha256: sha256Hex(entryBytes) };
 }
@@ -235,14 +234,16 @@ export function loadSubject(arg) {
 export function resolveHost(env) {
 	if (PLANNED_ENVIRONMENTS.includes(env)) {
 		throw new BridgeError(
-			`environment ${env} is not implemented in this build`,
+			"the environment is not implemented in this build",
 			2,
+			{ detail: { environment: env } },
 		);
 	}
 	if (!ENVIRONMENTS.includes(env)) {
 		throw new BridgeError(
-			`unknown environment ${JSON.stringify(env)} (want one of ${ENVIRONMENTS.join(", ")})`,
+			`unknown environment (want one of ${ENVIRONMENTS.join(", ")})`,
 			2,
+			{ detail: { environment: env } },
 		);
 	}
 	const spec = HOSTS[env];
@@ -392,25 +393,35 @@ export function runHost(
 	});
 }
 
-// abnormal describes a host that did not exit normally, or null.
+// abnormal describes a host that did not exit normally as a constant reason
+// plus detail, or returns null.
 export function abnormal(observed) {
 	if (observed.timedOut) {
-		return "deadline exceeded";
+		return { reason: "deadline exceeded" };
 	}
 	if (observed.overflow) {
-		return "output exceeded the bridge cap";
+		return { reason: "output exceeded the bridge cap" };
 	}
 	if (observed.spawnError) {
-		return `host failed to start: ${observed.spawnError}`;
+		return {
+			reason: "host failed to start",
+			detail: { error: observed.spawnError },
+		};
 	}
 	if (observed.status === null) {
-		return "no exit status from the host supervisor";
+		return { reason: "no exit status from the host supervisor" };
 	}
 	if (observed.status.signal) {
-		return `host killed by ${observed.status.signal}`;
+		return {
+			reason: "host killed by a signal",
+			detail: { signal: observed.status.signal },
+		};
 	}
 	if (observed.status.exit_code !== 0) {
-		return `host exited ${observed.status.exit_code}`;
+		return {
+			reason: "host exited non-zero",
+			detail: { exit_code: observed.status.exit_code },
+		};
 	}
 	return null;
 }
@@ -454,7 +465,7 @@ function hostStatusFact(observed) {
 		exit_code: observed.status ? observed.status.exit_code : null,
 		signal: observed.status ? observed.status.signal : null,
 		timed_out: observed.timedOut,
-		stderr_tail_hex: hex(observed.stderr.slice(-500)),
+		stderr_tail: observed.stderr.slice(-500),
 	};
 }
 
@@ -494,16 +505,14 @@ export async function runControls(host, expectations, sources) {
 			results.push({
 				id,
 				expected,
-				observed_hex: hex(
-					JSON.stringify(
-						observed.results.length === 1
-							? observed.results[0]
-							: observed.results,
-					),
+				observed: JSON.stringify(
+					observed.results.length === 1
+						? observed.results[0]
+						: observed.results,
 				),
 				host: hostStatusFact(observed),
 				pass: verdict.pass,
-				reason_hex: hex(verdict.reason),
+				reason: verdict.reason,
 			});
 		} finally {
 			removeWorkDir(workDir);
@@ -536,7 +545,10 @@ async function runRuntimeProbe(host) {
 	}
 	const failure = abnormal(observed);
 	if (failure !== null) {
-		return { error: `runtime probe: ${failure}` };
+		return {
+			reason: `runtime probe: ${failure.reason}`,
+			detail: failure.detail,
+		};
 	}
 	const got = observed.results.length === 1 ? observed.results[0] : null;
 	if (
@@ -547,14 +559,13 @@ async function runRuntimeProbe(host) {
 		!/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(got.version)
 	) {
 		return {
-			error: `runtime probe returned an unexpected result (${hex(JSON.stringify(observed.results))})`,
+			reason: "runtime probe returned an unexpected result",
+			detail: { results: JSON.stringify(observed.results) },
 		};
 	}
-	// Only the checked name and version are recorded as text; the V8 build
-	// string is host text and is recorded hex-encoded.
 	const runtime = { name: got.name, version: got.version };
 	if (typeof got.v8 === "string") {
-		runtime.v8_hex = hex(got.v8);
+		runtime.v8 = got.v8;
 	}
 	return { runtime };
 }
@@ -604,8 +615,8 @@ export async function handshake(subject, host, controlSet = {}) {
 		};
 	}
 	const probed = await runRuntimeProbe(host);
-	if (probed.error) {
-		return { ok: false, facts, reason: probed.error };
+	if (!probed.runtime) {
+		return { ok: false, facts, reason: probed.reason, detail: probed.detail };
 	}
 	const runtime = probed.runtime;
 	facts.host.runtime = { value: runtime, provenance: "host-reported" };
@@ -638,13 +649,19 @@ export async function handshake(subject, host, controlSet = {}) {
 	};
 	const failure = abnormal(probe);
 	if (failure !== null) {
-		return { ok: false, facts, reason: `load probe: ${failure}` };
+		return {
+			ok: false,
+			facts,
+			reason: `load probe: ${failure.reason}`,
+			detail: failure.detail,
+		};
 	}
 	if (probe.results.length !== 1 || probe.malformed !== 0) {
 		return {
 			ok: false,
 			facts,
-			reason: `load probe returned ${probe.results.length} result lines and ${probe.malformed} malformed lines`,
+			reason: "load probe returned other than one well-formed result line",
+			detail: { results: probe.results.length, malformed: probe.malformed },
 		};
 	}
 	const got = probe.results[0];
@@ -657,22 +674,29 @@ export async function handshake(subject, host, controlSet = {}) {
 			return {
 				ok: false,
 				facts,
-				reason: `subject identity (id_hex ${hex(reported.id)}, version_hex ${hex(reported.version)}) differs from the declared ${subject.manifest.id}@${subject.manifest.version}`,
+				reason: "subject identity differs from subject.json",
+				detail: {
+					reported_id: String(reported.id),
+					reported_version: String(reported.version),
+					declared_id: subject.manifest.id,
+					declared_version: subject.manifest.version,
+				},
 			};
 		}
 		facts.load = { outcome: "loaded", provenance: "bridge-observed" };
 	} else if (got.phase === "load" || got.phase === "describe") {
 		facts.load = {
 			outcome: "failed",
-			error_class_hex: hex(got.error_class || "unknown"),
-			message_hex: hex(got.message || ""),
+			error_class: got.error_class || "unknown",
+			message: got.message || "",
 			provenance: "bridge-observed",
 		};
 	} else {
 		return {
 			ok: false,
 			facts,
-			reason: `unexpected load probe phase (${hex(JSON.stringify(got.phase))})`,
+			reason: "unexpected load probe phase",
+			detail: { phase: JSON.stringify(got.phase) },
 		};
 	}
 	const runtimeLabel = `${runtime.name} ${runtime.version}`;
@@ -716,9 +740,9 @@ export async function runCase(subject, host, request) {
 		subject_version: subject.manifest.version,
 	};
 	if (request.version !== PROTOCOL_VERSION) {
-		throw new BridgeError(
-			`request protocol ${JSON.stringify(request.version)}, want ${PROTOCOL_VERSION}`,
-		);
+		throw new BridgeError(`request protocol is not ${PROTOCOL_VERSION}`, 3, {
+			detail: { version: String(request.version) },
+		});
 	}
 	if (!subject.manifest.operations.includes(request.operation)) {
 		return {
@@ -758,29 +782,39 @@ export async function runCase(subject, host, request) {
 		const fact = hostStatusFact(observed);
 		if (observed.timedOut) {
 			throw new BridgeError(
-				`host deadline exceeded; killed host group ${observed.pid}`,
+				"host deadline exceeded; killed the host group",
 				124,
-				{ holdMs: timeouts.holdMs, failure: fact },
+				{
+					holdMs: timeouts.holdMs,
+					failure: fact,
+					detail: { host_group: observed.pid },
+				},
 			);
 		}
 		// Only fatal signals are mirrored (by the driver); an exit code never
 		// is, so a host cannot choose a code the coordinator reads as an
 		// out-of-memory kill (137). The host's code is in the failure line.
-		throw new BridgeError(`host terminated abnormally: ${failure}`, 3, {
+		throw new BridgeError(`host terminated abnormally: ${failure.reason}`, 3, {
 			hostSignal: fact.signal,
 			failure: fact,
+			detail: failure.detail,
 		});
 	}
 	if (observed.results.length !== 1 || observed.malformed !== 0) {
-		throw new BridgeError(
-			`expected exactly one result line, got ${observed.results.length} (${observed.malformed} malformed; host stderr_hex ${hex(observed.stderr.trim().slice(0, 300))})`,
-		);
+		throw new BridgeError("expected exactly one result line", 3, {
+			detail: {
+				results: observed.results.length,
+				malformed: observed.malformed,
+				host_stderr: observed.stderr.trim().slice(0, 300),
+			},
+		});
 	}
 	const got = observed.results[0];
 	if (got.phase === "load") {
-		process.stderr.write(
-			`js-host: subject failed to load (error_class_hex ${hex(got.error_class)}, message_hex ${hex(got.message)})\n`,
-		);
+		writeMessage("js-host: ", "subject failed to load", {
+			error_class: got.error_class,
+			message: got.message,
+		});
 		return {
 			...base,
 			status: "unsupported",
@@ -788,14 +822,18 @@ export async function runCase(subject, host, request) {
 		};
 	}
 	if (got.threw) {
-		throw new BridgeError(
-			`subject threw during ${request.operation} (error_class_hex ${hex(got.error_class)}, message_hex ${hex(got.message)})`,
-		);
+		throw new BridgeError("subject threw during the operation", 3, {
+			detail: {
+				operation: request.operation,
+				error_class: got.error_class,
+				message: got.message,
+			},
+		});
 	}
 	if (got.phase !== "run") {
-		throw new BridgeError(
-			`unexpected result phase (${hex(JSON.stringify(got.phase))})`,
-		);
+		throw new BridgeError("unexpected result phase", 3, {
+			detail: { phase: JSON.stringify(got.phase) },
+		});
 	}
 	if (got.ok === true) {
 		const bytes = Buffer.from(got.output_base64, "base64");
@@ -822,21 +860,23 @@ export async function runCase(subject, host, request) {
 	}
 	if (got.missing_operation) {
 		throw new BridgeError(
-			`subject declares ${request.operation} but does not export it`,
+			"subject declares the operation but does not export it",
+			3,
+			{ detail: { operation: request.operation } },
 		);
 	}
 	if (got.bad_result) {
-		throw new BridgeError(
-			`subject returned a malformed result for ${request.operation}`,
-		);
+		throw new BridgeError("subject returned a malformed result", 3, {
+			detail: { operation: request.operation },
+		});
 	}
 	const mapped = Object.hasOwn(subject.manifest.codes, got.code)
 		? subject.manifest.codes[got.code]
 		: null;
 	if (mapped === null) {
-		throw new BridgeError(
-			`subject code (code_hex ${hex(got.code)}) has no mapping in subject.json`,
-		);
+		throw new BridgeError("subject code has no mapping in subject.json", 3, {
+			detail: { code: got.code },
+		});
 	}
 	return {
 		...base,

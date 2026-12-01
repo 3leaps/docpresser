@@ -20,6 +20,8 @@ import {
 	runHost,
 } from "../lib/bridge.mjs";
 import { CONTROL_EXPECTATIONS } from "../lib/controls.mjs";
+import { CLASSIFIER_PHRASES, messageLine } from "../lib/stderr.mjs";
+import { message, record } from "./lines.mjs";
 import { killGroups, killPids, orphans, settle } from "./processes.mjs";
 
 // No supervisor may outlive the bridge that started it. Other test files run
@@ -147,7 +149,10 @@ test("an uncaught exception after a refusal is a crash, not a refusal", (t) => {
 	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
 	assert.equal(r.stdout, "");
 	assert.equal(r.code, 3, r.stderr);
-	assert.match(r.stderr, /host exited 1/);
+	assert.equal(
+		message(r.stderr, "host terminated abnormally").detail.exit_code,
+		1,
+	);
 });
 
 test("a host that dies by a signal without a result keeps its signal", (t) => {
@@ -158,7 +163,7 @@ test("a host that dies by a signal without a result keeps its signal", (t) => {
 	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
 	assert.equal(r.stdout, "");
 	assert.equal(r.signal, "SIGTERM", r.stderr);
-	assert.match(r.stderr, /"signal":"SIGTERM"/);
+	assert.equal(record(r.stderr, "js-host-host-failure: ").signal, "SIGTERM");
 });
 
 test("a load probe that exits non-zero refuses the handshake", (t) => {
@@ -172,7 +177,12 @@ test("a load probe that exits non-zero refuses the handshake", (t) => {
 	]);
 	assert.equal(r.code, 2, r.stderr);
 	assert.equal(r.stdout, "");
-	assert.match(r.stderr, /load probe: host exited 9/);
+	const refused = message(r.stderr, "handshake refused");
+	assert.equal(
+		refused.text,
+		"handshake refused: load probe: host exited non-zero",
+	);
+	assert.equal(refused.detail.exit_code, 9);
 });
 
 test("a control whose host dies or exits non-zero after its result fails", async () => {
@@ -191,10 +201,7 @@ test("a control whose host dies or exits non-zero after its result fails", async
 			},
 		);
 		assert.equal(result.pass, false, tail);
-		assert.match(
-			Buffer.from(result.results[0].reason_hex, "hex").toString(),
-			/host (exited 9|killed by SIGKILL)/,
-		);
+		assert.match(result.results[0].reason, /host (exited 9|killed by SIGKILL)/);
 	}
 });
 
@@ -297,7 +304,10 @@ test("a subject that exits early or reads stdin for the nonce gets no answer", (
 	let r = drive(["--subject", exiting, "--env", "node"], request("[1]"));
 	assert.equal(r.stdout, "");
 	assert.equal(r.code, 3, r.stderr);
-	assert.match(r.stderr, /got 0/);
+	assert.equal(
+		message(r.stderr, "expected exactly one result line").detail.results,
+		0,
+	);
 
 	const forging = tempSubject(
 		t,
@@ -525,10 +535,7 @@ test("a decoy entry.mjs beside the declared entry never runs", (t) => {
 		"node",
 		"--docpresser-handshake",
 	]);
-	const line = hs.stderr
-		.split("\n")
-		.find((l) => l.startsWith("js-host-facts: "));
-	const facts = JSON.parse(line.slice("js-host-facts: ".length));
+	const facts = record(hs.stderr, "js-host-facts: ");
 	assert.equal(facts.subject.entry_sha256.value, sha256(Buffer.from(declared)));
 });
 
@@ -566,10 +573,7 @@ test("a control with a malformed extra result line fails", async () => {
 		},
 	);
 	assert.equal(result.pass, false);
-	assert.match(
-		Buffer.from(result.results[0].reason_hex, "hex").toString(),
-		/1 malformed/,
-	);
+	assert.match(result.results[0].reason, /1 malformed/);
 });
 
 // fakeHost wraps node: controls run for real. For the runtime probe and the
@@ -618,7 +622,8 @@ test("a load probe with a malformed extra result line refuses the handshake", as
 	assert.equal(clean.ok, true, clean.reason);
 	const dirty = await handshake(subject, fakeHost(t, "malformed"));
 	assert.equal(dirty.ok, false);
-	assert.match(dirty.reason, /1 malformed/);
+	assert.match(dirty.reason, /other than one well-formed result line/);
+	assert.equal(dirty.detail.malformed, 1);
 });
 
 // --- GR-06: output bytes that are not UTF-8 ----------------------------------
@@ -673,7 +678,7 @@ test("host exit codes 137 and 1 are recorded, never mirrored", (t) => {
 // --- GR-08: subject and host text never reaches stderr verbatim -------------
 
 // The phrases the coordinator's containment reads as an out-of-memory kill.
-const OOM_PHRASES = ["out of memory", "MemoryError", "Cannot allocate memory"];
+const OOM_PHRASES = CLASSIFIER_PHRASES;
 
 function assertNoOOMText(stderr, label) {
 	const lower = stderr.toLowerCase();
@@ -796,10 +801,7 @@ ${DESCRIBE}export function projectJcs() { return { ok: true, bytes: ${OK_BYTES} 
 		"--docpresser-handshake",
 	]);
 	assert.equal(hs.code, 0, hs.stderr);
-	const line = hs.stderr
-		.split("\n")
-		.find((l) => l.startsWith("js-host-facts: "));
-	const facts = JSON.parse(line.slice("js-host-facts: ".length));
+	const facts = record(hs.stderr, "js-host-facts: ");
 	assert.equal(facts.host.runtime.value.version, process.versions.node);
 	assert.match(
 		JSON.parse(hs.stdout).engine,
@@ -814,7 +816,8 @@ test("a runtime probe that exits non-zero refuses the handshake", async (t) => {
 	assert.equal(clean.facts.host.runtime.value.version, "0.0.0");
 	const failing = await handshake(subject, fakeHost(t, "runtime-exit"));
 	assert.equal(failing.ok, false);
-	assert.match(failing.reason, /runtime probe: host exited 9/);
+	assert.equal(failing.reason, "runtime probe: host exited non-zero");
+	assert.equal(failing.detail.exit_code, 9);
 });
 
 // --- GR-08 (round 3): encoded text cannot spell an out-of-memory phrase -------
@@ -914,4 +917,227 @@ test("a runtime version that is not a plain number refuses the handshake", async
 	assert.equal(result.ok, false);
 	assert.match(result.reason, /runtime probe returned an unexpected result/);
 	assertNoOOMText(result.reason, "runtime version");
+});
+
+// --- GR-12: one stderr writer; every non-constant value encoded -------------
+
+const STDERR_MODULE = path.join(
+	path.dirname(path.dirname(fileURLToPath(import.meta.url))),
+	"lib",
+	"stderr.mjs",
+);
+
+test("the writer's guard withholds a line that still carries a phrase", () => {
+	for (const phrase of CLASSIFIER_PHRASES) {
+		// A message is meant to be a driver constant and is not encoded; feed
+		// a phrase through it on purpose.
+		const line = messageLine(
+			"js-host: ",
+			`deliberately ${phrase.toUpperCase()}`,
+			{},
+		);
+		assertNoOOMText(line, `guard / ${phrase}`);
+		const kept = /"line_hex":"([0-9a-f]+)"/.exec(line);
+		assert.ok(kept, line);
+		assert.equal(
+			Buffer.from(kept[1], "hex").toString(),
+			`js-host: deliberately ${phrase.toUpperCase()}\n`,
+		);
+	}
+	// And through a real process's stderr.
+	const r = spawnSync(
+		process.execPath,
+		[
+			"--input-type=module",
+			"-e",
+			`const m = await import(${JSON.stringify(STDERR_MODULE)}); m.writeMessage("js-host: ", "MemoryError while testing", {});`,
+		],
+		{ encoding: "utf8" },
+	);
+	assert.equal(r.status, 0, r.stderr);
+	assertNoOOMText(r.stderr, "guard / process");
+	assert.match(
+		r.stderr,
+		/^js-host: stderr line withheld \{"line_hex":"[0-9a-f]+"\}\n$/,
+	);
+});
+
+test("no module in the driver process writes to stderr except the writer", () => {
+	const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+	// Follow relative imports from driver.mjs: these modules run in the driver
+	// process. (The shim, transports and supervisor run in host processes,
+	// whose stderr the driver captures and never forwards.)
+	const seen = new Set();
+	const queue = [path.join(root, "driver.mjs")];
+	while (queue.length > 0) {
+		const file = queue.pop();
+		if (seen.has(file)) {
+			continue;
+		}
+		seen.add(file);
+		const source = fs.readFileSync(file, "utf8");
+		for (const m of source.matchAll(/from\s+"(\.{1,2}\/[^"]+)"/g)) {
+			queue.push(path.resolve(path.dirname(file), m[1]));
+		}
+	}
+	const rel = [...seen].map((f) => path.relative(root, f)).sort();
+	assert.deepEqual(rel, [
+		"driver.mjs",
+		"lib/bridge.mjs",
+		"lib/controls.mjs",
+		"lib/stderr.mjs",
+	]);
+	const writes =
+		/process\.stderr|console\.(log|error|warn|info|debug|trace)|_rawDebug|writeSync\(\s*2\b/;
+	for (const file of seen) {
+		if (file === STDERR_MODULE) {
+			continue;
+		}
+		// Template literals hold control sources run in hosts, not here.
+		const code = fs
+			.readFileSync(file, "utf8")
+			.replace(/`(?:\\.|[^`\\])*`/g, "``");
+		assert.ok(
+			!writes.test(code),
+			`${path.relative(root, file)} writes to stderr directly`,
+		);
+	}
+	const writer = fs.readFileSync(STDERR_MODULE, "utf8");
+	assert.equal(writer.match(/process\.stderr\.write\(/g).length, 2);
+});
+
+function manifestSubject(t, manifest, files = {}) {
+	const dir = tempDir(t, "js-host-subject-");
+	for (const [name, source] of Object.entries(files)) {
+		fs.writeFileSync(path.join(dir, name), source);
+	}
+	fs.writeFileSync(
+		path.join(dir, "subject.json"),
+		typeof manifest === "string" ? manifest : JSON.stringify(manifest),
+	);
+	return dir;
+}
+
+function baseManifest(extra) {
+	return {
+		id: "test-subject",
+		version: "1.0.0",
+		entry: "entry.mjs",
+		formats: ["json"],
+		operations: ["project_jcs"],
+		codes: { nope: { phase: "syntax", kind: "invalid_json" } },
+		...extra,
+	};
+}
+
+const OK_ENTRY = `${DESCRIBE}export function projectJcs() { return { ok: true, bytes: ${OK_BYTES} }; }\n`;
+
+function bothModes(dir, label, env = process.env) {
+	const hs = drive(
+		["--subject", dir, "--env", "node", "--docpresser-handshake"],
+		"",
+		env,
+	);
+	assertNoOOMText(hs.stderr, `${label} / handshake`);
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"), env);
+	assertNoOOMText(r.stderr, `${label} / case`);
+	return { hs, r };
+}
+
+test("manifest fields with phrases stay off stderr", (t) => {
+	// An entry named after a phrase loads and answers normally.
+	const named = manifestSubject(t, baseManifest({ entry: "MemoryError.mjs" }), {
+		"MemoryError.mjs": OK_ENTRY,
+	});
+	let out = bothModes(named, "entry MemoryError.mjs");
+	assert.equal(out.hs.code, 0, out.hs.stderr);
+	assert.equal(
+		record(out.hs.stderr, "js-host-facts: ").subject.entry.value,
+		"MemoryError.mjs",
+	);
+	assert.equal(JSON.parse(out.r.stdout).status, "ok");
+
+	// A declared identity made of phrases, matched by describe().
+	const identity = manifestSubject(
+		t,
+		baseManifest({ id: "out of memory", version: "MemoryError" }),
+		{
+			"entry.mjs": `export function describe() { return { id: "out of memory", version: "MemoryError" }; }\nexport function projectJcs() { return { ok: true, bytes: ${OK_BYTES} }; }\n`,
+		},
+	);
+	out = bothModes(identity, "id and version");
+	assert.equal(out.hs.code, 0, out.hs.stderr);
+
+	// The same declared identity, not matched: the mismatch reason.
+	const mismatch = manifestSubject(
+		t,
+		baseManifest({ id: "Cannot allocate memory", version: "out of memory" }),
+		{ "entry.mjs": OK_ENTRY },
+	);
+	out = bothModes(mismatch, "identity mismatch");
+	assert.equal(out.hs.code, 2);
+	assert.equal(
+		message(out.hs.stderr, "handshake refused").detail.declared_id,
+		"Cannot allocate memory",
+	);
+
+	// An invalid code entry whose key is a phrase.
+	const code = manifestSubject(
+		t,
+		baseManifest({
+			codes: { "cannot allocate memory": { phase: "bogus", kind: "x" } },
+		}),
+		{ "entry.mjs": OK_ENTRY },
+	);
+	out = bothModes(code, "invalid code key");
+	assert.equal(out.hs.code, 2);
+	assert.equal(
+		message(out.hs.stderr, "subject.json: a code").detail.code,
+		"cannot allocate memory",
+	);
+
+	// A subject.json that is not JSON, which JSON.parse quotes in its message.
+	const malformed = manifestSubject(t, "out of memory MemoryError", {
+		"entry.mjs": OK_ENTRY,
+	});
+	out = bothModes(malformed, "malformed subject.json");
+	assert.equal(out.hs.code, 2);
+	assert.ok(
+		message(out.hs.stderr, "cannot read subject.json").detail.error.length > 0,
+	);
+});
+
+test("paths with phrases stay off stderr", (t) => {
+	// A subject directory named after a phrase, without a subject.json.
+	const parent = tempDir(t, "js-host-paths-");
+	const missing = path.join(parent, "memoryerror-subject");
+	fs.mkdirSync(missing);
+	const out = bothModes(missing, "subject path");
+	assert.equal(out.hs.code, 2);
+	assert.match(
+		message(out.hs.stderr, "cannot read subject.json").detail.path,
+		/memoryerror-subject/,
+	);
+
+	// A host binary whose path carries a phrase: a node wrapper first on PATH.
+	const bin = path.join(parent, "out of memory bin");
+	fs.mkdirSync(bin);
+	fs.writeFileSync(
+		path.join(bin, "node"),
+		`#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+	);
+	fs.chmodSync(path.join(bin, "node"), 0o755);
+	const env = {
+		...process.env,
+		PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+	};
+	const subject = manifestSubject(t, baseManifest({}), {
+		"entry.mjs": OK_ENTRY,
+	});
+	const run = bothModes(subject, "host path", env);
+	assert.equal(run.hs.code, 0, run.hs.stderr);
+	assert.equal(
+		record(run.hs.stderr, "js-host-facts: ").host.binary.value,
+		fs.realpathSync(path.join(bin, "node")),
+	);
 });
