@@ -236,7 +236,9 @@ func TestJSHostSubjectCannotSelectOOM(t *testing.T) {
 		"thrown MemoryError":            `export function projectJcs() { const e = new Error("x"); e.name = "MemoryError"; throw e; }`,
 		"stderr Cannot allocate memory": `export function projectJcs() { console.error("Cannot allocate memory"); process.exit(1); }`,
 		"unmapped code out of memory":   `export function projectJcs() { return { ok: false, code: "out of memory" }; }`,
-		"exit 137":                      `export function projectJcs() { process.exit(137); }`,
+		// Base64 of these bytes spells "memoryerror"; the driver must not.
+		"thrown base64 speller": `export function projectJcs() { throw new Error("\u0002a&9\u0016\u001eE\u001a+"); }`,
+		"exit 137":              `export function projectJcs() { process.exit(137); }`,
 	}
 	for name, body := range bodies {
 		t.Run(name, func(t *testing.T) {

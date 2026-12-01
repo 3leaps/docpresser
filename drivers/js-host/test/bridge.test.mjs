@@ -266,7 +266,7 @@ test("a subject that fails to load is recorded, not run", (t) => {
 	const f = facts(hs.stderr);
 	assert.equal(f.load.outcome, "failed");
 	assert.equal(
-		Buffer.from(f.load.error_class_b64, "base64").toString(),
+		Buffer.from(f.load.error_class_hex, "hex").toString(),
 		"TypeError",
 	);
 	const r = drive(["--subject", dir, "--env", "node"], request("1"));
@@ -324,7 +324,7 @@ test("subject failures that are not answers exit non-zero with no stdout", (t) =
 	assert.match(
 		r.stderr,
 		new RegExp(
-			`subject threw during project_jcs \\(error_class_b64 ${Buffer.from("RangeError").toString("base64")}`,
+			`subject threw during project_jcs \\(error_class_hex ${Buffer.from("RangeError").toString("hex")}`,
 		),
 	);
 
@@ -338,7 +338,7 @@ test("subject failures that are not answers exit non-zero with no stdout", (t) =
 	assert.match(
 		r.stderr,
 		new RegExp(
-			`code_b64 ${Buffer.from("surprise").toString("base64")}\\) has no mapping`,
+			`code_hex ${Buffer.from("surprise").toString("hex")}\\) has no mapping`,
 		),
 	);
 

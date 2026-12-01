@@ -96,12 +96,14 @@ export class BridgeError extends Error {
 	}
 }
 
-// b64 encodes text that comes from a subject or a host (messages, error
-// classes, codes, stderr). Such text is never written to the driver's stderr
-// verbatim: the coordinator matches phrases there (for example "out of
-// memory") when it classifies a run.
-export function b64(text) {
-	return Buffer.from(String(text ?? ""), "utf8").toString("base64");
+// hex encodes text that comes from a subject or a host (messages, error
+// classes, codes, stderr) as lowercase hexadecimal of its UTF-8 bytes. Such
+// text is never written to the driver's stderr verbatim: the coordinator
+// matches phrases there ("out of memory", "memoryerror", "cannot allocate
+// memory", case-insensitively) when it classifies a run. The alphabet 0-9a-f
+// cannot spell any of them; base64's alphabet can.
+export function hex(text) {
+	return Buffer.from(String(text ?? ""), "utf8").toString("hex");
 }
 
 function sha256Hex(data) {
@@ -452,7 +454,7 @@ function hostStatusFact(observed) {
 		exit_code: observed.status ? observed.status.exit_code : null,
 		signal: observed.status ? observed.status.signal : null,
 		timed_out: observed.timedOut,
-		stderr_tail_b64: b64(observed.stderr.slice(-500)),
+		stderr_tail_hex: hex(observed.stderr.slice(-500)),
 	};
 }
 
@@ -492,7 +494,7 @@ export async function runControls(host, expectations, sources) {
 			results.push({
 				id,
 				expected,
-				observed_b64: b64(
+				observed_hex: hex(
 					JSON.stringify(
 						observed.results.length === 1
 							? observed.results[0]
@@ -501,7 +503,7 @@ export async function runControls(host, expectations, sources) {
 				),
 				host: hostStatusFact(observed),
 				pass: verdict.pass,
-				reason_b64: b64(verdict.reason),
+				reason_hex: hex(verdict.reason),
 			});
 		} finally {
 			removeWorkDir(workDir);
@@ -542,13 +544,19 @@ async function runRuntimeProbe(host) {
 		observed.malformed !== 0 ||
 		got.name !== host.env ||
 		typeof got.version !== "string" ||
-		got.version === ""
+		!/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(got.version)
 	) {
 		return {
-			error: `runtime probe returned an unexpected result (${b64(JSON.stringify(observed.results))})`,
+			error: `runtime probe returned an unexpected result (${hex(JSON.stringify(observed.results))})`,
 		};
 	}
-	return { runtime: got };
+	// Only the checked name and version are recorded as text; the V8 build
+	// string is host text and is recorded hex-encoded.
+	const runtime = { name: got.name, version: got.version };
+	if (typeof got.v8 === "string") {
+		runtime.v8_hex = hex(got.v8);
+	}
+	return { runtime };
 }
 
 // handshake runs the controls, a runtime probe and a load probe, and returns the handshake
@@ -649,22 +657,22 @@ export async function handshake(subject, host, controlSet = {}) {
 			return {
 				ok: false,
 				facts,
-				reason: `subject identity (id_b64 ${b64(reported.id)}, version_b64 ${b64(reported.version)}) differs from the declared ${subject.manifest.id}@${subject.manifest.version}`,
+				reason: `subject identity (id_hex ${hex(reported.id)}, version_hex ${hex(reported.version)}) differs from the declared ${subject.manifest.id}@${subject.manifest.version}`,
 			};
 		}
 		facts.load = { outcome: "loaded", provenance: "bridge-observed" };
 	} else if (got.phase === "load" || got.phase === "describe") {
 		facts.load = {
 			outcome: "failed",
-			error_class_b64: b64(got.error_class || "unknown"),
-			message_b64: b64(got.message || ""),
+			error_class_hex: hex(got.error_class || "unknown"),
+			message_hex: hex(got.message || ""),
 			provenance: "bridge-observed",
 		};
 	} else {
 		return {
 			ok: false,
 			facts,
-			reason: `unexpected load probe phase (${b64(JSON.stringify(got.phase))})`,
+			reason: `unexpected load probe phase (${hex(JSON.stringify(got.phase))})`,
 		};
 	}
 	const runtimeLabel = `${runtime.name} ${runtime.version}`;
@@ -765,13 +773,13 @@ export async function runCase(subject, host, request) {
 	}
 	if (observed.results.length !== 1 || observed.malformed !== 0) {
 		throw new BridgeError(
-			`expected exactly one result line, got ${observed.results.length} (${observed.malformed} malformed; host stderr_b64 ${b64(observed.stderr.trim().slice(0, 300))})`,
+			`expected exactly one result line, got ${observed.results.length} (${observed.malformed} malformed; host stderr_hex ${hex(observed.stderr.trim().slice(0, 300))})`,
 		);
 	}
 	const got = observed.results[0];
 	if (got.phase === "load") {
 		process.stderr.write(
-			`js-host: subject failed to load (error_class_b64 ${b64(got.error_class)}, message_b64 ${b64(got.message)})\n`,
+			`js-host: subject failed to load (error_class_hex ${hex(got.error_class)}, message_hex ${hex(got.message)})\n`,
 		);
 		return {
 			...base,
@@ -781,12 +789,12 @@ export async function runCase(subject, host, request) {
 	}
 	if (got.threw) {
 		throw new BridgeError(
-			`subject threw during ${request.operation} (error_class_b64 ${b64(got.error_class)}, message_b64 ${b64(got.message)})`,
+			`subject threw during ${request.operation} (error_class_hex ${hex(got.error_class)}, message_hex ${hex(got.message)})`,
 		);
 	}
 	if (got.phase !== "run") {
 		throw new BridgeError(
-			`unexpected result phase (${b64(JSON.stringify(got.phase))})`,
+			`unexpected result phase (${hex(JSON.stringify(got.phase))})`,
 		);
 	}
 	if (got.ok === true) {
@@ -827,7 +835,7 @@ export async function runCase(subject, host, request) {
 		: null;
 	if (mapped === null) {
 		throw new BridgeError(
-			`subject code (code_b64 ${b64(got.code)}) has no mapping in subject.json`,
+			`subject code (code_hex ${hex(got.code)}) has no mapping in subject.json`,
 		);
 	}
 	return {

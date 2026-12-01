@@ -69,11 +69,15 @@ result with its host's exit status. Each fact carries its provenance
 record stderr; copy the line into the run's packet.
 
 Text that comes from a subject or a host (error messages and classes,
-refusal codes, host stderr, control output and reasons) is base64-encoded in
-`*_b64` fields wherever the driver writes it to stderr, in the facts line,
-the host failure line and its own error messages. The coordinator reads
-certain phrases on a driver's stderr (for example "out of memory") as an
-out-of-memory kill, and a subject must not be able to select that verdict.
+refusal codes, host stderr, control output and reasons, the V8 build string)
+is written as lowercase hexadecimal of its UTF-8 bytes, in `*_hex` fields,
+wherever the driver writes it to stderr: in the facts line, the host failure
+line and its own error messages. The coordinator reads the phrases "out of
+memory", "memoryerror" and "cannot allocate memory" on a driver's stderr,
+case-insensitively, as an out-of-memory kill, and a subject must not be able
+to select that verdict. The hexadecimal alphabet cannot spell those phrases;
+base64's alphabet can. The runtime version is recorded as text only when it
+is a plain `major.minor.patch` number.
 
 A subject that fails to load does not fail the handshake. The load outcome
 and error class are recorded in the facts line, and every case is answered
@@ -106,12 +110,16 @@ interference, such as a subject writing to the console. It is not a security
 boundary against a deliberately adversarial subject, which shares the host
 process and can, for example, replace Node's internal write binding.
 
-What the subject cannot influence is everything else the driver reports. The
-facts line, the control results and the runtime facts are produced by the
-driver and by host processes that never load subject code: each control and
-the runtime probe runs alone in a fresh directory without the subject. Other
-cases run in their own host processes, and the process-tree and exit-status
-rules below hold whatever the subject does.
+The controls, the runtime facts and other cases are produced without loading
+the subject into the process that produces them: each control and the
+runtime probe runs alone in a fresh directory without the subject, and every
+case runs in its own host process. The host binary, command line,
+environment and entry digests in the facts line are observed by the driver
+itself. The load outcome (`load` and `load_probe` in the facts line) is the
+exception: it comes from the load probe, which imports the subject, so a
+subject that fails at load time contributes its error class and message
+(hex-encoded) to the facts line. The process-tree and exit-status rules
+below hold whatever the subject does.
 
 ## Cases
 

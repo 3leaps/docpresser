@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 
 import {
 	handshake,
+	hex,
 	loadSubject,
 	resolveBinary,
 	resolveHost,
@@ -191,7 +192,7 @@ test("a control whose host dies or exits non-zero after its result fails", async
 		);
 		assert.equal(result.pass, false, tail);
 		assert.match(
-			Buffer.from(result.results[0].reason_b64, "base64").toString(),
+			Buffer.from(result.results[0].reason_hex, "hex").toString(),
 			/host (exited 9|killed by SIGKILL)/,
 		);
 	}
@@ -566,7 +567,7 @@ test("a control with a malformed extra result line fails", async () => {
 	);
 	assert.equal(result.pass, false);
 	assert.match(
-		Buffer.from(result.results[0].reason_b64, "base64").toString(),
+		Buffer.from(result.results[0].reason_hex, "hex").toString(),
 		/1 malformed/,
 	);
 });
@@ -811,4 +812,93 @@ test("a runtime probe that exits non-zero refuses the handshake", async (t) => {
 	const failing = await handshake(subject, fakeHost(t, "runtime-exit"));
 	assert.equal(failing.ok, false);
 	assert.match(failing.reason, /runtime probe: host exited 9/);
+});
+
+// --- GR-08 (round 3): encoded text cannot spell an out-of-memory phrase -------
+
+// Standard base64 of these nine bytes is "AmEmORYeRRor", which contains
+// "memoryerror" case-insensitively. Each path must keep it off stderr.
+const SPELLER = Buffer.from("AmEmORYeRRor", "base64");
+
+test("bytes whose base64 spells memoryerror stay off stderr on every path", (t) => {
+	const q = JSON.stringify(SPELLER.toString("latin1"));
+	const paths = {
+		"thrown message": `${DESCRIBE}export function projectJcs() { throw new Error(${q}); }\n`,
+		"error name": `${DESCRIBE}export function projectJcs() { const e = new Error("x"); e.name = ${q}; throw e; }\n`,
+		"unmapped code": `${DESCRIBE}export function projectJcs() { return { ok: false, code: ${q} }; }\n`,
+		"host stderr tail": `${DESCRIBE}export function projectJcs() { process.stderr.write(${q}); process.exit(1); }\n`,
+		"host stderr, no result": `${DESCRIBE}export function projectJcs() { process.stderr.write(${q}); process.exit(0); }\n`,
+		"load-time throw": `${DESCRIBE}throw new Error(${q});\n`,
+	};
+	for (const [label, source] of Object.entries(paths)) {
+		const dir = tempSubject(t, source);
+		const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+		assertNoOOMText(r.stderr, `${label} / case`);
+		const hs = drive([
+			"--subject",
+			dir,
+			"--env",
+			"node",
+			"--docpresser-handshake",
+		]);
+		assertNoOOMText(hs.stderr, `${label} / handshake`);
+	}
+	const impostor = tempSubject(
+		t,
+		`export function describe() { return { id: ${q}, version: ${q} }; }\n`,
+	);
+	const hs = drive([
+		"--subject",
+		impostor,
+		"--env",
+		"node",
+		"--docpresser-handshake",
+	]);
+	assert.equal(hs.code, 2);
+	assertNoOOMText(hs.stderr, "identity mismatch");
+});
+
+test("the stderr encoder never spells an out-of-memory phrase", () => {
+	// Deterministic pseudo-random inputs: raw bytes, and strings mixing the
+	// phrases' own letters with arbitrary code points.
+	let seed = 0x9e3779b9;
+	const next = () => {
+		seed = (seed * 1664525 + 1013904223) >>> 0;
+		return seed;
+	};
+	const letters = "outfmemryMEMORYERRORcanlcAte ";
+	for (let i = 0; i < 5000; i++) {
+		const n = next() % 64;
+		const bytes = Buffer.alloc(n);
+		for (let j = 0; j < n; j++) {
+			bytes[j] = next() & 0xff;
+		}
+		let text = bytes.toString("latin1");
+		if (i % 2 === 1) {
+			text = "";
+			for (let j = 0; j < n; j++) {
+				text +=
+					next() % 3 === 0
+						? String.fromCodePoint((next() % 0x10ffff) & ~0x800)
+						: letters[next() % letters.length];
+			}
+		}
+		const encoded = hex(text);
+		assert.match(encoded, /^[0-9a-f]*$/);
+		const lower = encoded.toLowerCase();
+		for (const phrase of OOM_PHRASES) {
+			assert.ok(
+				!lower.includes(phrase.toLowerCase()),
+				`${phrase} in ${encoded}`,
+			);
+		}
+	}
+	for (const phrase of OOM_PHRASES) {
+		assert.ok(!hex(phrase).includes(phrase.toLowerCase()));
+		assert.ok(
+			!hex(SPELLER.toString("latin1"))
+				.toLowerCase()
+				.includes(phrase.toLowerCase()),
+		);
+	}
 });

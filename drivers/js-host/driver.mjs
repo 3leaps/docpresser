@@ -12,10 +12,13 @@
 // Case: reads one CaseRequest from stdin, runs it in a fresh host process, and
 // prints one CaseResponse. Failures that are not a subject answer (a subject
 // exception, an unmapped refusal code, a missing result) exit non-zero with no
-// stdout, so they are recorded as a crash rather than as a refusal. A host that
-// terminates abnormally is mirrored: the driver dies by the same signal, or
-// exits with the same code, and writes the host's status to stderr as a line
-// prefixed "js-host-host-failure: ".
+// stdout, so they are recorded as a crash rather than as a refusal. When a host
+// terminates abnormally, the driver writes the host's status to stderr as a
+// line prefixed "js-host-host-failure: " (any host text in it hex-encoded).
+// A host killed by a signal in MIRRORED_SIGNALS is mirrored: the driver
+// re-raises that signal on itself. Any other abnormal termination, including
+// every non-zero host exit code, ends the driver with exit 3; the host's code
+// is only in the failure line.
 import fs from "node:fs";
 
 import {
