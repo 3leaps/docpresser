@@ -571,13 +571,16 @@ test("a control with a malformed extra result line fails", async () => {
 	);
 });
 
-// fakeHost wraps node: controls run for real, while the load probe answers
-// with a fixed describe line, optionally followed by a malformed tagged line.
-function fakeHost(t, malformed) {
+// fakeHost wraps node: controls run for real. For the runtime probe and the
+// load probe it answers with fixed lines, which a test can break: "malformed"
+// adds a malformed tagged line to the load probe, "runtime-exit" makes the
+// runtime probe exit 9 after a valid line.
+function fakeHost(t, mode) {
 	const dir = tempDir(t, "js-host-fake-");
 	const script = path.join(dir, "fake-host");
 	const describe =
-		'{"phase":"describe","ok":true,"describe":{"id":"baseline-jcs","version":"0.1.0"},"runtime":{"name":"node","version":"0"}}';
+		'{"phase":"describe","ok":true,"describe":{"id":"baseline-jcs","version":"0.1.0"}}';
+	const runtime = '{"name":"node","version":"0.0.0"}';
 	fs.writeFileSync(
 		script,
 		`#!/bin/sh
@@ -585,8 +588,13 @@ for last; do :; done
 if [ "$last" = "shim.mjs" ]; then
 	read nonce
 	printf 'JSHOST:%s:%s\\n' "$nonce" '${describe}'
-	${malformed ? `printf 'JSHOST:%s:{oops\\n' "$nonce"` : ""}
+	${mode === "malformed" ? `printf 'JSHOST:%s:{oops\\n' "$nonce"` : ""}
 	exit 0
+fi
+if [ "$last" = "runtime.mjs" ]; then
+	nonce=$(sed -n 's/.*JSHOST:\\([0-9a-f]*\\):.*/\\1/p' runtime.mjs | head -1)
+	printf 'JSHOST:%s:%s\\n' "$nonce" '${runtime}'
+	exit ${mode === "runtime-exit" ? 9 : 0}
 fi
 exec ${JSON.stringify(process.execPath)} "$@"
 `,
@@ -602,9 +610,9 @@ exec ${JSON.stringify(process.execPath)} "$@"
 
 test("a load probe with a malformed extra result line refuses the handshake", async (t) => {
 	const subject = loadSubject("baseline-jcs");
-	const clean = await handshake(subject, fakeHost(t, false));
+	const clean = await handshake(subject, fakeHost(t, "clean"));
 	assert.equal(clean.ok, true, clean.reason);
-	const dirty = await handshake(subject, fakeHost(t, true));
+	const dirty = await handshake(subject, fakeHost(t, "malformed"));
 	assert.equal(dirty.ok, false);
 	assert.match(dirty.reason, /1 malformed/);
 });
@@ -793,4 +801,14 @@ ${DESCRIBE}export function projectJcs() { return { ok: true, bytes: ${OK_BYTES} 
 		JSON.parse(hs.stdout).engine,
 		new RegExp(`\\(node ${process.versions.node}\\)`),
 	);
+});
+
+test("a runtime probe that exits non-zero refuses the handshake", async (t) => {
+	const subject = loadSubject("baseline-jcs");
+	const clean = await handshake(subject, fakeHost(t, "clean"));
+	assert.equal(clean.ok, true, clean.reason);
+	assert.equal(clean.facts.host.runtime.value.version, "0.0.0");
+	const failing = await handshake(subject, fakeHost(t, "runtime-exit"));
+	assert.equal(failing.ok, false);
+	assert.match(failing.reason, /runtime probe: host exited 9/);
 });
