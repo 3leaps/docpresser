@@ -6,6 +6,7 @@
 - The release tag is an explicit input: every release target and script requires `DOCPRESSER_RELEASE_TAG` and no longer defaults it from `VERSION`. A generic `RELEASE_TAG`, even an empty one, is refused from the environment or the `make` command line before any other step runs.
 - The unused `package`, `package-sign`, `release-verify-keys` and `verify-release-key` targets and their packaging and key-export scripts are removed. Releases remain source-only signed tags.
 - `scripts/release-guard-tag-version.sh` checks the release tag input before it runs any git command, so a generic `RELEASE_TAG` is refused even outside a repository.
+- A `Verify release tag` workflow re-checks each pushed version tag. It binds to the tag object named by the push event, installs Decernor from a digest pinned in `config/release/decernor-ci-sha256.txt`, verifies the tag against the pin in its tagged commit, and requires GitHub to report the tag verified. It refuses a generic `RELEASE_TAG`.
 
 ## [0.2.4] - 2026-11-22
 
