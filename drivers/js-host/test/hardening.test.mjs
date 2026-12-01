@@ -581,7 +581,10 @@ function fakeHost(t, mode) {
 	const script = path.join(dir, "fake-host");
 	const describe =
 		'{"phase":"describe","ok":true,"describe":{"id":"baseline-jcs","version":"0.1.0"}}';
-	const runtime = '{"name":"node","version":"0.0.0"}';
+	const runtime =
+		mode === "runtime-text"
+			? '{"name":"node","version":"1.2.3-memoryerror"}'
+			: '{"name":"node","version":"0.0.0"}';
 	fs.writeFileSync(
 		script,
 		`#!/bin/sh
@@ -901,4 +904,14 @@ test("the stderr encoder never spells an out-of-memory phrase", () => {
 				.includes(phrase.toLowerCase()),
 		);
 	}
+});
+
+test("a runtime version that is not a plain number refuses the handshake", async (t) => {
+	const result = await handshake(
+		loadSubject("baseline-jcs"),
+		fakeHost(t, "runtime-text"),
+	);
+	assert.equal(result.ok, false);
+	assert.match(result.reason, /runtime probe returned an unexpected result/);
+	assertNoOOMText(result.reason, "runtime version");
 });
