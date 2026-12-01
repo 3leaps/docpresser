@@ -300,6 +300,7 @@ test("the site server sends the exact CSP header and serves only the site", asyn
 	fs.writeFileSync(path.join(site, "a.mjs"), "export {};");
 	fs.writeFileSync(path.join(root, "secret.txt"), "outside");
 	fs.symlinkSync(path.join(root, "secret.txt"), path.join(site, "link.mjs"));
+	fs.symlinkSync(root, path.join(site, "linkdir"));
 	for (const env of ENVS) {
 		const server = await startSiteServer(site, CSP_HEADERS[env]);
 		try {
@@ -313,7 +314,9 @@ test("the site server sends the exact CSP header and serves only the site", asyn
 			for (const url of [
 				"/../secret.txt",
 				"/%2e%2e/secret.txt",
+				"/..%2fsecret.txt",
 				"/link.mjs",
+				"/linkdir/secret.txt",
 				"/missing.mjs",
 				"/",
 			]) {
@@ -321,7 +324,7 @@ test("the site server sends the exact CSP header and serves only the site", asyn
 				assert.equal(r.status, 404, url);
 				assert.notEqual(r.body, "outside", url);
 			}
-			assert.equal(server.requests.length, 7);
+			assert.equal(server.requests.length, 9);
 		} finally {
 			await server.close();
 		}
@@ -453,4 +456,28 @@ test("on the deadline the browser tree dies while the driver still waits", {
 	);
 	assert.equal(await exited, 124, stderr);
 	assert.ok(Date.now() - started < 8000);
+});
+
+test("violations reported after the result still reach the control", {
+	skip: SKIP,
+}, async () => {
+	const host = resolveHost("browser-strict-csp", { browser: BROWSER });
+	// The control reports first and only then, 100 ms later, triggers an
+	// eval refusal; its expectation requires that late violation.
+	const late = `const out = globalThis.__jsHost;
+out("JSHOST:__NONCE__:" + JSON.stringify({ outcome: "ran", evidence: 1 }));
+setTimeout(() => { try { (0, eval)("1"); } catch {} }, 100);
+`;
+	const result = await runControls(
+		host,
+		{
+			late: {
+				outcome: "ran",
+				evidence: 1,
+				violations: [{ directive: "script-src", blocked: "eval" }],
+			},
+		},
+		{ late },
+	);
+	assert.equal(result.pass, true, JSON.stringify(result.results));
 });
