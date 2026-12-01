@@ -48,8 +48,10 @@ extracts only its own directory, and prints the binary path to pass as
 digest of the archive as first downloaded; it pins that download and does not
 authenticate it.
 
-Each browser run (a control, a load probe or a case) starts a fresh browser
-with `--remote-debugging-pipe`, a new profile directory and no extensions.
+A load probe or a case runs alone in a fresh browser, started with
+`--remote-debugging-pipe`, a new profile directory and no extensions. The
+handshake's controls run together in one such browser, each page in its own
+browser context; that browser never loads subject code.
 The driver serves the case directory on 127.0.0.1 (an ephemeral port) with
 the environment's exact `Content-Security-Policy` header, and the page
 (`index.html`) loads a first-party script that reports
@@ -98,8 +100,8 @@ coordinator's 10-second handshake timeout; each run may use what is left of
 it.
 
 In the browser environments the runtime facts are the browser's
-`Browser.getVersion` reply, taken from the first control's browser (which
-runs only control code), and the facts line also records the
+`Browser.getVersion` reply, taken from the controls' browser (which runs
+only control code), and the facts line also records the
 Content-Security-Policy header. The load outcome is `refused_by_policy`, with
 the violated directive and blocked resource, only when the page reported a
 policy violation while the subject loaded; otherwise a failed load is
@@ -179,8 +181,9 @@ process and can, for example, replace Node's internal write binding.
 
 The controls, the runtime facts and other cases are produced without loading
 the subject into the process that produces them: each control and the
-runtime probe runs alone in a fresh directory without the subject, and every
-case runs in its own host process. The host binary, command line,
+runtime probe runs in a fresh directory without the subject (in the browser
+environments, the controls run in their own browser), and every case runs in
+its own host process. The host binary, command line,
 environment and entry digests in the facts line are observed by the driver
 itself. The load outcome (`load` and `load_probe` in the facts line) is the
 exception: it comes from the load probe, which imports the subject, so a

@@ -444,16 +444,21 @@ export function runHost(
 	});
 }
 
-// runBrowser runs one page in a fresh browser, inside a supervisor that leads
+// runBrowser runs pages in one fresh browser, inside a supervisor that leads
 // its own process group (see supervisor.mjs), with the browser's
-// --remote-debugging-pipe relayed through the supervisor. The page and its
-// scripts are already in workDir/site; the profile goes to workDir/profile.
-// The bridge serves the site on 127.0.0.1 with the environment's exact
-// Content-Security-Policy header, adds the __jsHost binding, navigates, and
-// reads result and policy-violation lines from binding calls, never from
-// stdout. The result has the same shape as runHost's, plus violations,
-// uncaught exceptions, crash and the browser's version.
-export async function runBrowser(host, workDir, nonce, deadlineMs) {
+// --remote-debugging-pipe relayed through the supervisor. Each page's files
+// are already under workDir/site/<page.path>; the profile goes to
+// workDir/profile. The bridge serves the site on 127.0.0.1 with the
+// environment's exact Content-Security-Policy header. For each page in turn it
+// opens a new browser context, adds the __jsHost binding, navigates, and reads
+// that page's result and policy-violation lines from binding calls, never from
+// stdout. Every page gets one result with the same shape as runHost's, plus
+// violations, uncaught exceptions, crash, requests and the browser's version;
+// the browser's exit status applies to all of them.
+//
+// A case or load probe runs alone in its own browser. The controls share one
+// browser, which never loads subject code.
+export async function runBrowser(host, workDir, pages, deadlineMs) {
 	const siteDir = path.join(workDir, "site");
 	const profileDir = path.join(workDir, "profile");
 	fs.mkdirSync(profileDir);
@@ -479,15 +484,19 @@ export async function runBrowser(host, workDir, nonce, deadlineMs) {
 			let timedOut = false;
 			let finished = false;
 			let graceTimer = null;
-			let crashed = false;
-			let exceptions = 0;
 			let protocolError = null;
 			let browserVersion = null;
-			const results = [];
-			const violations = [];
-			let malformed = 0;
-			const resultPrefix = `JSHOST:${nonce}:`;
-			const violationPrefix = `JSHOSTV:${nonce}:`;
+			const state = pages.map((page) => ({
+				page,
+				sessionId: null,
+				results: [],
+				violations: [],
+				malformed: 0,
+				exceptions: 0,
+				crashed: false,
+				done: false,
+				reported: null,
+			}));
 
 			const finish = () => {
 				if (finished) {
@@ -511,22 +520,31 @@ export async function runBrowser(host, workDir, nonce, deadlineMs) {
 						status = null;
 					}
 				}
-				resolve({
-					status,
-					timedOut,
-					overflow: false,
-					spawnError: status?.spawn_error || null,
-					pid: pgid,
-					results,
-					malformed,
-					violations,
-					exceptions,
-					crashed,
-					protocolError,
-					browser: browserVersion,
-					requests: [...server.requests],
-					stderr: err.slice(0, 8192),
-				});
+				const requests = [...server.requests];
+				resolve(
+					state.map((s) => {
+						const prefix = s.page.path ? `/${s.page.path}/` : "/";
+						return {
+							status,
+							// A page that never finished counts as timed out.
+							timedOut: timedOut || !s.done,
+							overflow: false,
+							spawnError: status?.spawn_error || null,
+							pid: pgid,
+							results: s.results,
+							malformed: s.malformed,
+							violations: s.violations,
+							exceptions: s.exceptions,
+							crashed: s.crashed,
+							protocolError,
+							browser: browserVersion,
+							requests: requests
+								.filter((r) => r.startsWith(prefix))
+								.map((r) => `/${r.slice(prefix.length)}`),
+							stderr: err.slice(0, 8192),
+						};
+					}),
+				);
 			};
 			const killAndFinishSoon = () => {
 				if (pgid !== undefined) {
@@ -563,55 +581,76 @@ export async function runBrowser(host, workDir, nonce, deadlineMs) {
 			);
 
 			const cdp = new Cdp(supervisor.stdio[4], supervisor.stdio[5]);
-			let reported = null;
-			const gotResult = new Promise((r) => {
-				reported = r;
-			});
 			cdp.onEvent((event) => {
+				const s = state.find(
+					(x) => x.sessionId !== null && x.sessionId === event.sessionId,
+				);
+				if (!s) {
+					return;
+				}
+				const resultPrefix = `JSHOST:${s.page.nonce}:`;
+				const violationPrefix = `JSHOSTV:${s.page.nonce}:`;
 				if (event.method === "Runtime.bindingCalled") {
 					const payload = String(event.params?.payload ?? "");
 					if (payload.startsWith(resultPrefix)) {
 						try {
-							results.push(JSON.parse(payload.slice(resultPrefix.length)));
+							s.results.push(JSON.parse(payload.slice(resultPrefix.length)));
 						} catch {
-							malformed++;
+							s.malformed++;
 						}
-						reported();
+						s.reported?.();
 					} else if (payload.startsWith(violationPrefix)) {
 						try {
-							violations.push(
+							s.violations.push(
 								JSON.parse(payload.slice(violationPrefix.length)),
 							);
 						} catch {
-							malformed++;
+							s.malformed++;
 						}
 					}
 				} else if (event.method === "Runtime.exceptionThrown") {
-					exceptions++;
+					s.exceptions++;
 				} else if (event.method === "Inspector.targetCrashed") {
-					crashed = true;
-					reported();
+					s.crashed = true;
+					s.reported?.();
 				}
 			});
 			(async () => {
 				browserVersion = await cdp.send("Browser.getVersion");
-				const { targetId } = await cdp.send("Target.createTarget", {
-					url: "about:blank",
-				});
-				const { sessionId } = await cdp.send("Target.attachToTarget", {
-					targetId,
-					flatten: true,
-				});
-				await cdp.send("Runtime.addBinding", { name: "__jsHost" }, sessionId);
-				await cdp.send("Runtime.enable", {}, sessionId);
-				await cdp.send("Inspector.enable", {}, sessionId);
-				await cdp.send(
-					"Page.navigate",
-					{ url: `http://127.0.0.1:${server.port}/index.html` },
-					sessionId,
-				);
-				await gotResult;
-				await new Promise((r) => setTimeout(r, BROWSER_SETTLE_MS));
+				for (const s of state) {
+					const gotResult = new Promise((r) => {
+						s.reported = r;
+					});
+					const { browserContextId } = await cdp.send(
+						"Target.createBrowserContext",
+						{ disposeOnDetach: true },
+					);
+					const { targetId } = await cdp.send("Target.createTarget", {
+						url: "about:blank",
+						browserContextId,
+					});
+					const { sessionId } = await cdp.send("Target.attachToTarget", {
+						targetId,
+						flatten: true,
+					});
+					s.sessionId = sessionId;
+					await cdp.send("Runtime.addBinding", { name: "__jsHost" }, sessionId);
+					await cdp.send("Runtime.enable", {}, sessionId);
+					await cdp.send("Inspector.enable", {}, sessionId);
+					const base = s.page.path ? `/${s.page.path}` : "";
+					await cdp.send(
+						"Page.navigate",
+						{ url: `http://127.0.0.1:${server.port}${base}/index.html` },
+						sessionId,
+					);
+					await gotResult;
+					await new Promise((r) => setTimeout(r, BROWSER_SETTLE_MS));
+					s.done = true;
+					await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
+					await cdp
+						.send("Target.disposeBrowserContext", { browserContextId })
+						.catch(() => {});
+				}
 				await cdp.send("Browser.close").catch(() => {});
 			})().catch((e) => {
 				if (!finished && !timedOut) {
@@ -629,7 +668,9 @@ export async function runBrowser(host, workDir, nonce, deadlineMs) {
 // host: a browser page, or a process for the other hosts.
 function runIn(host, workDir, script, nonce, deadlineMs, maxStdoutBytes) {
 	if (host.kind === "browser") {
-		return runBrowser(host, workDir, nonce, deadlineMs);
+		return runBrowser(host, workDir, [{ path: "", nonce }], deadlineMs).then(
+			(observed) => observed[0],
+		);
 	}
 	return runHost(host, workDir, script, nonce, deadlineMs, maxStdoutBytes);
 }
@@ -749,9 +790,12 @@ export async function runControls(
 	expectations = expectations || CONTROL_EXPECTATIONS[host.env];
 	sources = sources || CONTROL_SOURCES;
 	const results = [];
-	// For a browser, the runtime facts come from the first control's browser,
-	// which runs only control code.
+	// For a browser, the runtime facts come from the controls' browser, which
+	// runs only control code.
 	let runtime = null;
+	if (host.kind === "browser") {
+		return runBrowserControls(host, expectations, sources, budgetEnd);
+	}
 	for (const [id, expected] of Object.entries(expectations)) {
 		const workDir = makeWorkDir();
 		try {
@@ -766,14 +810,8 @@ export async function runControls(
 				});
 				continue;
 			}
-			let dir = workDir;
-			if (host.kind === "browser") {
-				dir = path.join(workDir, "site");
-				fs.mkdirSync(dir);
-				writePage(dir, "control.mjs", nonce);
-			}
 			fs.writeFileSync(
-				path.join(dir, "control.mjs"),
+				path.join(workDir, "control.mjs"),
 				source.replaceAll("__NONCE__", nonce),
 			);
 			const observed = await runIn(
@@ -784,9 +822,7 @@ export async function runControls(
 				remaining(budgetEnd),
 				1024 * 1024,
 			);
-			if (runtime === null && observed.browser) {
-				runtime = browserRuntime(observed.browser);
-			}
+
 			const verdict = evaluateControl(expected, observed);
 			results.push({
 				id,
@@ -810,6 +846,67 @@ export async function runControls(
 		runtime,
 		pass: results.length > 0 && results.every((r) => r.pass),
 	};
+}
+
+// runBrowserControls runs every browser control as its own page, each in a
+// separate browser context, in one browser that never loads subject code.
+async function runBrowserControls(host, expectations, sources, budgetEnd) {
+	const workDir = makeWorkDir();
+	try {
+		const site = path.join(workDir, "site");
+		fs.mkdirSync(site);
+		const entries = Object.entries(expectations);
+		const pages = [];
+		const missing = new Set();
+		entries.forEach(([id], index) => {
+			const nonce = newNonce();
+			const source = sources[id];
+			if (typeof source !== "string") {
+				missing.add(id);
+			}
+			const dir = path.join(site, `c${index}`);
+			fs.mkdirSync(dir);
+			writePage(dir, "control.mjs", nonce);
+			fs.writeFileSync(
+				path.join(dir, "control.mjs"),
+				(source || "").replaceAll("__NONCE__", nonce),
+			);
+			pages.push({ path: `c${index}`, nonce });
+		});
+		const observed = await runBrowser(
+			host,
+			workDir,
+			pages,
+			remaining(budgetEnd),
+		);
+		const results = entries.map(([id, expected], index) => {
+			if (missing.has(id)) {
+				return { id, expected, pass: false, reason: "no control source" };
+			}
+			const o = observed[index];
+			const verdict = evaluateControl(expected, o);
+			return {
+				id,
+				expected,
+				observed: JSON.stringify(
+					o.results.length === 1 ? o.results[0] : o.results,
+				),
+				host: hostStatusFact(o),
+				violations: o.violations,
+				pass: verdict.pass,
+				reason: verdict.reason,
+			};
+		});
+		return {
+			results,
+			runtime: observed[0]?.browser
+				? browserRuntime(observed[0].browser)
+				: null,
+			pass: results.length > 0 && results.every((r) => r.pass),
+		};
+	} finally {
+		removeWorkDir(workDir);
+	}
 }
 
 // browserRuntime reads Browser.getVersion: product "HeadlessChrome/<x.y.z.w>".
