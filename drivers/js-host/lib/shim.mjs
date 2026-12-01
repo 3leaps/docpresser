@@ -1,47 +1,164 @@
 // Host shim: copied into each case directory and run by the host runtime.
 //
-// It uses only ECMAScript globals available in every supported host (no
-// `node:` imports, no filesystem, no network). It imports the subject entry,
-// runs one operation on the input module, and reports one result line:
+// It imports the subject entry declared in subject.json (through case.mjs), runs one operation on the
+// input, and writes exactly one result line:
 //
 //   JSHOST:<nonce>:<json>
 //
-// The bridge reads exactly one line with its per-case nonce and ignores any
-// other output, so a subject that writes to the console cannot forge or hide
-// the result by accident.
-import { mode, nonce, operation } from "./case.mjs";
+// The subject runs in the same realm, so everything the shim needs after the
+// subject loads is fixed before the import:
+//
+// - the per-case nonce arrives on stdin and is consumed here, so the subject
+//   cannot read it;
+// - the result is written through transport.mjs, which bound its writer
+//   before the subject loaded (console and stdout replacements do not reach
+//   it);
+// - the line is built by the serializer below from primitives, captured
+//   functions and literal arrays only, never JSON.stringify, toJSON, btoa or
+//   prototype methods a subject could replace;
+// - output bytes are checked and copied with captured typed-array
+//   intrinsics.
+import { loadEntry, mode, operation } from "./case.mjs";
+import { inputBase64 } from "./input.mjs";
+import { readControl, writeAscii } from "./transport.mjs";
 
-const OPERATIONS = { project_jcs: "projectJcs" };
+const U8 = Uint8Array;
+const uncurry = (fn) => Function.prototype.call.bind(fn);
+const charCodeAt = uncurry(String.prototype.charCodeAt);
+const TypedArrayPrototype = Object.getPrototypeOf(U8.prototype);
+const typedArrayTag = uncurry(
+	Object.getOwnPropertyDescriptor(TypedArrayPrototype, Symbol.toStringTag).get,
+);
+const typedArrayLength = uncurry(
+	Object.getOwnPropertyDescriptor(TypedArrayPrototype, "length").get,
+);
+const HEX = "0123456789abcdef";
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-function emit(obj) {
-	console.log(`JSHOST:${nonce}:${JSON.stringify(obj)}`);
-}
+const nonce = readControl();
 
-function errorClass(err) {
-	try {
-		if (
-			err !== null &&
-			typeof err === "object" &&
-			typeof err.name === "string"
-		) {
-			return err.name;
+function escapeString(s, limit) {
+	let out = '"';
+	const n = s.length < limit ? s.length : limit;
+	for (let i = 0; i < n; i++) {
+		const c = charCodeAt(s, i);
+		if (c === 0x22) {
+			out += '\\"';
+		} else if (c === 0x5c) {
+			out += "\\\\";
+		} else if (c < 0x20 || c > 0x7e) {
+			out += `\\u${HEX[(c >> 12) & 15]}${HEX[(c >> 8) & 15]}${HEX[(c >> 4) & 15]}${HEX[c & 15]}`;
+		} else {
+			out += s[i];
 		}
-		return `non-Error ${typeof err}`;
+	}
+	return `${out}"`;
+}
+
+// serialize writes a record built by this shim: a literal array of
+// [key, value] pairs, where a value is a string, a boolean, null, or another
+// such record.
+function serialize(pairs) {
+	let out = "{";
+	for (let i = 0; i < pairs.length; i++) {
+		const key = pairs[i][0];
+		const value = pairs[i][1];
+		if (i > 0) {
+			out += ",";
+		}
+		out += `${escapeString(key, 64)}:`;
+		if (typeof value === "string") {
+			out += escapeString(value, 1 << 30);
+		} else if (typeof value === "boolean") {
+			out += value ? "true" : "false";
+		} else if (value === null) {
+			out += "null";
+		} else {
+			out += serialize(value);
+		}
+	}
+	return `${out}}`;
+}
+
+function emit(pairs) {
+	writeAscii(`JSHOST:${nonce}:${serialize(pairs)}\n`);
+}
+
+function base64Encode(bytes, n) {
+	let out = "";
+	let i = 0;
+	for (; i + 2 < n; i += 3) {
+		const v = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+		out +=
+			B64[(v >> 18) & 63] +
+			B64[(v >> 12) & 63] +
+			B64[(v >> 6) & 63] +
+			B64[v & 63];
+	}
+	if (n - i === 1) {
+		const v = bytes[i] << 16;
+		out += `${B64[(v >> 18) & 63]}${B64[(v >> 12) & 63]}==`;
+	} else if (n - i === 2) {
+		const v = (bytes[i] << 16) | (bytes[i + 1] << 8);
+		out += `${B64[(v >> 18) & 63]}${B64[(v >> 12) & 63]}${B64[(v >> 6) & 63]}=`;
+	}
+	return out;
+}
+
+function base64Decode(text) {
+	const bin = atob(text);
+	const out = new U8(bin.length);
+	for (let i = 0; i < bin.length; i++) {
+		out[i] = charCodeAt(bin, i);
+	}
+	return out;
+}
+
+// copyUint8Array returns a private copy of a genuine Uint8Array, or null.
+function copyUint8Array(value) {
+	if (typedArrayTag(value) !== "Uint8Array") {
+		return null;
+	}
+	const n = typedArrayLength(value);
+	const copy = new U8(n);
+	for (let i = 0; i < n; i++) {
+		copy[i] = value[i];
+	}
+	return copy;
+}
+
+function readString(obj, key) {
+	try {
+		const v = obj[key];
+		return typeof v === "string" ? v : null;
 	} catch {
-		return "unprintable";
+		return null;
 	}
 }
 
-function errorMessage(err) {
-	try {
-		const msg =
-			err !== null && typeof err === "object" && "message" in err
-				? String(err.message)
-				: String(err);
-		return msg.slice(0, 500);
-	} catch {
-		return "";
+function errorFacts(err) {
+	const isObject = err !== null && typeof err === "object";
+	const name = isObject ? readString(err, "name") : null;
+	const message = isObject ? readString(err, "message") : null;
+	return [
+		["error_class", name === null ? `non-Error ${typeof err}` : name],
+		[
+			"message",
+			message === null
+				? ""
+				: message.length > 500
+					? escapeCut(message)
+					: message,
+		],
+	];
+}
+
+function escapeCut(s) {
+	let out = "";
+	for (let i = 0; i < 500; i++) {
+		out += s[i];
 	}
+	return out;
 }
 
 function runtimeFacts() {
@@ -51,7 +168,10 @@ function runtimeFacts() {
 		g.Bun &&
 		typeof g.Bun.version === "string"
 	) {
-		return { name: "bun", version: g.Bun.version };
+		return [
+			["name", "bun"],
+			["version", g.Bun.version],
+		];
 	}
 	if (
 		typeof g.Deno !== "undefined" &&
@@ -59,11 +179,11 @@ function runtimeFacts() {
 		g.Deno.version &&
 		typeof g.Deno.version.deno === "string"
 	) {
-		return {
-			name: "deno",
-			version: g.Deno.version.deno,
-			v8: g.Deno.version.v8,
-		};
+		return [
+			["name", "deno"],
+			["version", g.Deno.version.deno],
+			["v8", String(g.Deno.version.v8)],
+		];
 	}
 	if (
 		typeof g.process !== "undefined" &&
@@ -71,100 +191,121 @@ function runtimeFacts() {
 		g.process.versions &&
 		typeof g.process.versions.node === "string"
 	) {
-		return {
-			name: "node",
-			version: g.process.versions.node,
-			v8: g.process.versions.v8,
-		};
+		return [
+			["name", "node"],
+			["version", g.process.versions.node],
+			["v8", String(g.process.versions.v8)],
+		];
 	}
-	return { name: "unknown", version: "" };
+	return [
+		["name", "unknown"],
+		["version", ""],
+	];
 }
 
-function toBase64(bytes) {
-	let bin = "";
-	for (let i = 0; i < bytes.length; i += 0x8000) {
-		bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-	}
-	return btoa(bin);
-}
+const runtime = runtimeFacts();
+const input = base64Decode(inputBase64);
+const functionName = operation === "project_jcs" ? "projectJcs" : null;
 
-function fromBase64(text) {
-	const bin = atob(text);
-	const out = new Uint8Array(bin.length);
-	for (let i = 0; i < bin.length; i++) {
-		out[i] = bin.charCodeAt(i);
-	}
-	return out;
-}
-
-let entry = null;
+let subject = null;
 try {
-	entry = await import("./subject/entry.mjs");
+	subject = await loadEntry();
 } catch (err) {
-	emit({
-		phase: "load",
-		ok: false,
-		error_class: errorClass(err),
-		message: errorMessage(err),
-	});
+	const facts = errorFacts(err);
+	emit([["phase", "load"], ["ok", false], facts[0], facts[1]]);
 }
 
-if (entry !== null) {
+if (subject !== null) {
 	if (mode === "describe") {
 		try {
-			emit({
-				phase: "describe",
-				ok: true,
-				describe: entry.describe(),
-				runtime: runtimeFacts(),
-			});
+			const d = subject.describe();
+			const id =
+				d !== null && typeof d === "object" ? readString(d, "id") : null;
+			const version =
+				d !== null && typeof d === "object" ? readString(d, "version") : null;
+			emit([
+				["phase", "describe"],
+				["ok", true],
+				[
+					"describe",
+					[
+						["id", id === null ? "" : id],
+						["version", version === null ? "" : version],
+					],
+				],
+				["runtime", runtime],
+			]);
 		} catch (err) {
-			emit({
-				phase: "describe",
-				ok: false,
-				error_class: errorClass(err),
-				message: errorMessage(err),
-			});
+			const facts = errorFacts(err);
+			emit([["phase", "describe"], ["ok", false], facts[0], facts[1]]);
 		}
 	} else {
-		const fn = entry[OPERATIONS[operation]];
+		const fn = functionName === null ? undefined : subject[functionName];
 		if (typeof fn !== "function") {
-			emit({ phase: "run", ok: false, missing_operation: operation });
+			emit([
+				["phase", "run"],
+				["ok", false],
+				["missing_operation", operation],
+			]);
 		} else {
-			const { inputBase64 } = await import("./input.mjs");
-			const input = fromBase64(inputBase64);
+			let result;
+			let threw = null;
 			try {
-				const result = await fn(input);
-				if (
-					result &&
-					result.ok === true &&
-					result.bytes instanceof Uint8Array
-				) {
-					emit({
-						phase: "run",
-						ok: true,
-						output_base64: toBase64(result.bytes),
-					});
-				} else if (
-					result &&
-					result.ok === false &&
-					typeof result.code === "string"
-				) {
-					const reply = { phase: "run", ok: false, code: result.code };
-					if (typeof result.limit === "string") {
-						reply.limit = result.limit;
-					}
-					emit(reply);
-				} else {
-					emit({ phase: "run", ok: false, bad_result: true });
-				}
+				result = await fn(input);
 			} catch (err) {
-				emit({
-					phase: "run",
-					threw: true,
-					error_class: errorClass(err),
-					message: errorMessage(err),
-				});
+				threw = err;
+			}
+			if (threw !== null) {
+				const facts = errorFacts(threw);
+				emit([["phase", "run"], ["threw", true], facts[0], facts[1]]);
+			} else {
+				const isObject = result !== null && typeof result === "object";
+				let ok;
+				try {
+					ok = isObject ? result.ok : undefined;
+				} catch {
+					ok = undefined;
+				}
+				let bytes = null;
+				if (ok === true) {
+					try {
+						bytes = copyUint8Array(result.bytes);
+					} catch {
+						bytes = null;
+					}
+				}
+				const code = ok === false ? readString(result, "code") : null;
+				const limit = ok === false ? readString(result, "limit") : null;
+				if (bytes !== null) {
+					emit([
+						["phase", "run"],
+						["ok", true],
+						["output_base64", base64Encode(bytes, typedArrayLength(bytes))],
+					]);
+				} else if (code !== null) {
+					// Two literals: assigning an index could reach an inherited
+					// setter.
+					if (limit === null) {
+						emit([
+							["phase", "run"],
+							["ok", false],
+							["code", code],
+						]);
+					} else {
+						emit([
+							["phase", "run"],
+							["ok", false],
+							["code", code],
+							["limit", limit],
+						]);
+					}
+				} else {
+					emit([
+						["phase", "run"],
+						["ok", false],
+						["bad_result", true],
+					]);
+				}
 			}
 		}
 	}

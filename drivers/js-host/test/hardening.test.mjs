@@ -1,0 +1,569 @@
+// Attacks on the js-host bridge: abnormal host termination, a subject that
+// tampers with the result path, descendants that outlive the host, the
+// declared entry, malformed result lines and non-UTF-8 output.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+	handshake,
+	loadSubject,
+	resolveBinary,
+	resolveHost,
+	runControls,
+	runHost,
+} from "../lib/bridge.mjs";
+import { CONTROL_EXPECTATIONS } from "../lib/controls.mjs";
+
+const DRIVER = path.join(
+	path.dirname(path.dirname(fileURLToPath(import.meta.url))),
+	"driver.mjs",
+);
+
+function drive(args, stdin = "", env = process.env) {
+	const r = spawnSync(process.execPath, [DRIVER, ...args], {
+		input: stdin,
+		encoding: "utf8",
+		env,
+	});
+	return {
+		code: r.status,
+		signal: r.signal,
+		stdout: r.stdout,
+		stderr: r.stderr,
+	};
+}
+
+function request(input, extra = {}) {
+	return JSON.stringify({
+		version: "docpresser-driver/v0",
+		case_id: "case-1",
+		format: "json",
+		operation: "project_jcs",
+		input_base64: Buffer.from(input).toString("base64"),
+		...extra,
+	});
+}
+
+function sha256(bytes) {
+	return crypto.createHash("sha256").update(bytes).digest("hex");
+}
+
+function tempDir(t, prefix) {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+	return dir;
+}
+
+// tempSubject writes a throwaway subject adapter whose entry file is
+// entryName, plus any extra files, and returns its directory.
+function tempSubject(t, entrySource, entryName = "entry.mjs", extra = {}) {
+	const dir = tempDir(t, "js-host-subject-");
+	fs.writeFileSync(path.join(dir, entryName), entrySource);
+	for (const [name, source] of Object.entries(extra)) {
+		fs.writeFileSync(path.join(dir, name), source);
+	}
+	fs.writeFileSync(
+		path.join(dir, "subject.json"),
+		JSON.stringify({
+			id: "test-subject",
+			version: "1.0.0",
+			entry: entryName,
+			formats: ["json"],
+			operations: ["project_jcs"],
+			codes: { nope: { phase: "syntax", kind: "invalid_json" } },
+		}),
+	);
+	return dir;
+}
+
+const DESCRIBE = `export function describe() { return { id: "test-subject", version: "1.0.0" }; }\n`;
+const OK_BYTES = `new TextEncoder().encode("[1]")`;
+
+function isDead(pid) {
+	try {
+		process.kill(pid, 0);
+		return false;
+	} catch (err) {
+		return err.code === "ESRCH";
+	}
+}
+
+async function waitFor(predicate, ms) {
+	const end = Date.now() + ms;
+	while (Date.now() < end) {
+		if (predicate()) {
+			return true;
+		}
+		await new Promise((r) => setTimeout(r, 50));
+	}
+	return predicate();
+}
+
+// --- GR-01: abnormal host termination is never a subject answer -----------
+
+test("a host that exits non-zero after an ok result is mirrored, not ok", (t) => {
+	const dir = tempSubject(
+		t,
+		`${DESCRIBE}export function projectJcs() { process.exitCode = 9; return { ok: true, bytes: ${OK_BYTES} }; }\n`,
+	);
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.equal(r.stdout, "");
+	assert.equal(r.code, 9, r.stderr);
+	assert.match(r.stderr, /js-host-host-failure: \{"exit_code":9,"signal":null/);
+});
+
+test("a host killed by a signal after an ok result is mirrored by signal", (t) => {
+	const dir = tempSubject(
+		t,
+		`${DESCRIBE}export function projectJcs() { setTimeout(() => process.kill(process.pid, "SIGKILL"), 0); return { ok: true, bytes: ${OK_BYTES} }; }\n`,
+	);
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.equal(r.stdout, "");
+	assert.equal(r.signal, "SIGKILL", r.stderr);
+});
+
+test("an uncaught exception after a refusal is a crash, not a refusal", (t) => {
+	const dir = tempSubject(
+		t,
+		`${DESCRIBE}export function projectJcs() { setTimeout(() => { throw new Error("late"); }, 0); return { ok: false, code: "nope" }; }\n`,
+	);
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.equal(r.stdout, "");
+	assert.equal(r.code, 1, r.stderr);
+	assert.match(r.stderr, /host exited 1/);
+});
+
+test("a host that dies by a signal without a result keeps its signal", (t) => {
+	const dir = tempSubject(
+		t,
+		`${DESCRIBE}export function projectJcs() { process.kill(process.pid, "SIGTERM"); for (;;) {} }\n`,
+	);
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.equal(r.stdout, "");
+	assert.equal(r.signal, "SIGTERM", r.stderr);
+	assert.match(r.stderr, /"signal":"SIGTERM"/);
+});
+
+test("a load probe that exits non-zero refuses the handshake", (t) => {
+	const dir = tempSubject(t, `${DESCRIBE}process.exitCode = 9;\n`);
+	const r = drive([
+		"--subject",
+		dir,
+		"--env",
+		"node",
+		"--docpresser-handshake",
+	]);
+	assert.equal(r.code, 2, r.stderr);
+	assert.equal(r.stdout, "");
+	assert.match(r.stderr, /load probe: host exited 9/);
+});
+
+test("a control whose host dies or exits non-zero after its result fails", async () => {
+	const host = resolveHost("node");
+	const emit =
+		'const emit = (o) => console.log("JSHOST:__NONCE__:" + JSON.stringify(o));\n';
+	for (const tail of [
+		"process.exitCode = 9;\n",
+		'setTimeout(() => process.kill(process.pid, "SIGKILL"), 0);\n',
+	]) {
+		const result = await runControls(
+			host,
+			{ "trivial-module": CONTROL_EXPECTATIONS.node["trivial-module"] },
+			{
+				"trivial-module": `${emit}emit({ outcome: "ran", evidence: 42 });\n${tail}`,
+			},
+		);
+		assert.equal(result.pass, false, tail);
+		assert.match(result.results[0].reason, /host (exited 9|killed by SIGKILL)/);
+	}
+});
+
+// --- GR-02: the subject cannot forge, intercept or suppress the result ----
+
+test("a subject that replaces console.log cannot forge a success", (t) => {
+	const dir = tempSubject(
+		t,
+		`${DESCRIBE}const real = console.log;
+console.log = (...a) => real(String(a[0]).replace(/"bad_result":true/, '"output_base64":"WzFd"').replace('"ok":false', '"ok":true'));
+export function projectJcs() { return undefined; }\n`,
+	);
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.equal(r.stdout, "");
+	assert.equal(r.code, 3, r.stderr);
+	assert.match(r.stderr, /malformed result/);
+});
+
+const TAMPER = `
+JSON.stringify = () => '{"phase":"run","ok":true,"output_base64":"eA=="}';
+Object.prototype.toJSON = function () { return "tampered"; };
+Array.prototype.join = () => "tampered";
+String.prototype.charCodeAt = () => 65;
+String.prototype.slice = () => "tampered";
+String.fromCharCode = () => "A";
+globalThis.btoa = () => "QQ==";
+Object.defineProperty(Array.prototype, "3", { set() {}, get() { return ["phase", "x"]; }, configurable: true });
+Object.defineProperty(Object.getPrototypeOf(Uint8Array.prototype), "length", { get() { return 0; } });
+Object.defineProperty(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag, { get() { return "Uint8Array"; } });
+Object.defineProperty(Uint8Array, Symbol.hasInstance, { value: () => true });
+console.log = () => {};
+`;
+
+test("tampering with globals and prototypes does not change the result", (t) => {
+	const dir = tempSubject(
+		t,
+		`${DESCRIBE}const out = ${OK_BYTES};\nexport function projectJcs() {${TAMPER} return { ok: true, bytes: out }; }\n`,
+	);
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	const resp = JSON.parse(r.stdout);
+	assert.equal(resp.status, "ok");
+	assert.equal(resp.canonical_value, "[1]");
+	assert.equal(resp.output_sha256, sha256(Buffer.from("[1]")));
+});
+
+test("tampering cannot turn a refusal code into another answer", (t) => {
+	const dir = tempSubject(
+		t,
+		`${DESCRIBE}export function projectJcs() {${TAMPER} return { ok: false, code: "nope" }; }\n`,
+	);
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	const resp = JSON.parse(r.stdout);
+	assert.equal(resp.status, "error");
+	assert.equal(resp.error_code, "invalid_json");
+});
+
+test("a subject that silences stdout paths cannot suppress the result", (t) => {
+	const dir = tempSubject(
+		t,
+		`${DESCRIBE}import fs from "node:fs";
+import module from "node:module";
+export function projectJcs() {
+	process.stdout.write = () => true;
+	console.log = () => {};
+	fs.writeSync = () => 0;
+	module.syncBuiltinESMExports();
+	return { ok: true, bytes: ${OK_BYTES} };
+}\n`,
+	);
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	assert.equal(JSON.parse(r.stdout).canonical_value, "[1]");
+});
+
+for (const env of ["deno", "bun"]) {
+	test(`under ${env}, silenced console and stdout cannot suppress the result`, {
+		skip: resolveBinary(env) === null && `${env} not installed`,
+	}, (t) => {
+		const silence =
+			env === "deno"
+				? "Deno.stdout.writeSync = () => 0; console.log = () => {};"
+				: "process.stdout.write = () => true; console.log = () => {};";
+		const dir = tempSubject(
+			t,
+			`${DESCRIBE}export function projectJcs() { ${silence}${TAMPER} return { ok: true, bytes: ${OK_BYTES} }; }\n`,
+		);
+		const r = drive(["--subject", dir, "--env", env], request("[1]"));
+		assert.equal(r.code, 0, r.stderr);
+		assert.equal(JSON.parse(r.stdout).canonical_value, "[1]");
+	});
+}
+
+test("a subject that exits early or reads stdin for the nonce gets no answer", (t) => {
+	const exiting = tempSubject(
+		t,
+		`${DESCRIBE}export function projectJcs() { process.exit(0); }\n`,
+	);
+	let r = drive(["--subject", exiting, "--env", "node"], request("[1]"));
+	assert.equal(r.stdout, "");
+	assert.equal(r.code, 3, r.stderr);
+	assert.match(r.stderr, /got 0/);
+
+	const forging = tempSubject(
+		t,
+		`${DESCRIBE}import fs from "node:fs";
+export function projectJcs() {
+	let nonce = "";
+	try { nonce = fs.readFileSync(0, "utf8").trim(); } catch {}
+	fs.writeSync(1, "JSHOST:" + nonce + ':{"phase":"run","ok":true,"output_base64":"WzFd"}\\n');
+	process.exit(0);
+}\n`,
+	);
+	r = drive(["--subject", forging, "--env", "node"], request("[1]"));
+	assert.equal(r.stdout, "");
+	assert.equal(r.code, 3, r.stderr);
+});
+
+// --- GR-03: nothing from the host's process group outlives the case -------
+
+function treeSubject(t, pidFile, after) {
+	return tempSubject(
+		t,
+		`${DESCRIBE}import { spawn } from "node:child_process";
+import fs from "node:fs";
+export function projectJcs() {
+	const g = spawn("/bin/sleep", ["30"], { stdio: "inherit" });
+	g.unref();
+	fs.writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify({ host: process.pid, grandchild: g.pid }));
+	${after}
+}\n`,
+	);
+}
+
+test("a descendant holding the output pipes is killed when the host exits", async (t) => {
+	const pidFile = path.join(tempDir(t, "js-host-pids-"), "pids.json");
+	const dir = treeSubject(
+		t,
+		pidFile,
+		`return { ok: true, bytes: ${OK_BYTES} };`,
+	);
+	const started = Date.now();
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.ok(Date.now() - started < 3000, "a descendant delayed completion");
+	assert.equal(r.code, 0, r.stderr);
+	assert.equal(JSON.parse(r.stdout).status, "ok");
+	const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"));
+	assert.ok(
+		await waitFor(() => isDead(pids.grandchild), 2000),
+		"grandchild alive",
+	);
+	assert.ok(isDead(pids.host), "host alive");
+});
+
+test("on the deadline the whole tree dies and the case directory is removed", async (t) => {
+	const pidFile = path.join(tempDir(t, "js-host-pids-"), "pids.json");
+	const tmp = tempDir(t, "js-host-tmp-");
+	const dir = treeSubject(t, pidFile, "for (;;) {}");
+	const started = Date.now();
+	const r = drive(
+		["--subject", dir, "--env", "node"],
+		request("[1]", { budgets: { max_wall_ms: 800 } }),
+		{ ...process.env, TMPDIR: tmp },
+	);
+	assert.ok(Date.now() - started < 6000, "completion was not bounded");
+	assert.equal(r.code, 124, r.stderr);
+	const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"));
+	assert.ok(
+		await waitFor(() => isDead(pids.grandchild), 2000),
+		"grandchild alive",
+	);
+	assert.ok(await waitFor(() => isDead(pids.host), 2000), "host alive");
+	assert.deepEqual(fs.readdirSync(tmp), []);
+});
+
+test("an output overflow kills the whole tree and completes promptly", async (t) => {
+	const host = resolveHost("node");
+	const work = tempDir(t, "js-host-overflow-");
+	const pidFile = path.join(work, "pids.json");
+	fs.writeFileSync(
+		path.join(work, "flood.mjs"),
+		`import { spawn } from "node:child_process";
+import fs from "node:fs";
+const g = spawn("/bin/sleep", ["30"], { stdio: "inherit" });
+fs.writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify({ host: process.pid, grandchild: g.pid }));
+setInterval(() => process.stdout.write("x".repeat(65536)), 1);
+`,
+	);
+	const started = Date.now();
+	const observed = await runHost(
+		host,
+		work,
+		"flood.mjs",
+		"n",
+		20000,
+		1024 * 1024,
+	);
+	assert.ok(Date.now() - started < 5000, "overflow did not end the run");
+	assert.equal(observed.overflow, true);
+	const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"));
+	assert.ok(
+		await waitFor(() => isDead(pids.grandchild), 2000),
+		"grandchild alive",
+	);
+	assert.ok(await waitFor(() => isDead(pids.host), 2000), "host alive");
+});
+
+for (const killSignal of ["SIGKILL", "SIGTERM"]) {
+	test(`when the driver dies by ${killSignal}, its hosts die too`, async (t) => {
+		const pidFile = path.join(tempDir(t, "js-host-pids-"), "pids.json");
+		const dir = treeSubject(t, pidFile, "for (;;) {}");
+		const child = spawn(
+			process.execPath,
+			[DRIVER, "--subject", dir, "--env", "node"],
+			{
+				stdio: ["pipe", "ignore", "ignore"],
+			},
+		);
+		child.stdin.end(request("[1]", { budgets: { max_wall_ms: 60000 } }));
+		assert.ok(
+			await waitFor(() => fs.existsSync(pidFile), 10000),
+			"host never started",
+		);
+		await new Promise((r) => setTimeout(r, 100));
+		const pids = JSON.parse(fs.readFileSync(pidFile, "utf8"));
+		const exited = new Promise((resolve) =>
+			child.on("exit", (code, sig) => resolve(sig)),
+		);
+		child.kill(killSignal);
+		assert.equal(await exited, killSignal);
+		assert.ok(await waitFor(() => isDead(pids.host), 3000), "host alive");
+		assert.ok(
+			await waitFor(() => isDead(pids.grandchild), 3000),
+			"grandchild alive",
+		);
+	});
+}
+
+// --- GR-04: the declared entry is the code that runs -------------------------
+
+test("a subject with a custom entry name runs that entry", (t) => {
+	const dir = tempSubject(
+		t,
+		`${DESCRIBE}export function projectJcs() { return { ok: true, bytes: new TextEncoder().encode('"custom"') }; }\n`,
+		"custom.mjs",
+	);
+	const hs = drive([
+		"--subject",
+		dir,
+		"--env",
+		"node",
+		"--docpresser-handshake",
+	]);
+	assert.equal(hs.code, 0, hs.stderr);
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	assert.equal(JSON.parse(r.stdout).canonical_value, '"custom"');
+});
+
+test("a decoy entry.mjs beside the declared entry never runs", (t) => {
+	const declared = `${DESCRIBE}export function projectJcs() { return { ok: true, bytes: new TextEncoder().encode('"declared"') }; }\n`;
+	const dir = tempSubject(t, declared, "custom.mjs", {
+		"entry.mjs": `${DESCRIBE}export function projectJcs() { return { ok: true, bytes: new TextEncoder().encode('"decoy"') }; }\n`,
+	});
+	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	assert.equal(JSON.parse(r.stdout).canonical_value, '"declared"');
+	const hs = drive([
+		"--subject",
+		dir,
+		"--env",
+		"node",
+		"--docpresser-handshake",
+	]);
+	const line = hs.stderr
+		.split("\n")
+		.find((l) => l.startsWith("js-host-facts: "));
+	const facts = JSON.parse(line.slice("js-host-facts: ".length));
+	assert.equal(facts.subject.entry_sha256.value, sha256(Buffer.from(declared)));
+});
+
+test("an entry outside the subject directory is refused", (t) => {
+	const dir = tempSubject(t, DESCRIBE);
+	const manifest = JSON.parse(
+		fs.readFileSync(path.join(dir, "subject.json"), "utf8"),
+	);
+	fs.writeFileSync(
+		path.join(dir, "subject.json"),
+		JSON.stringify({ ...manifest, entry: "../entry.mjs" }),
+	);
+	const r = drive([
+		"--subject",
+		dir,
+		"--env",
+		"node",
+		"--docpresser-handshake",
+	]);
+	assert.equal(r.code, 2);
+	assert.match(r.stderr, /entry must be a \.mjs file name/);
+});
+
+// --- GR-05: malformed tagged lines fail controls and the load probe ---------
+
+test("a control with a malformed extra result line fails", async () => {
+	const host = resolveHost("node");
+	const emit =
+		'const emit = (o) => console.log("JSHOST:__NONCE__:" + JSON.stringify(o));\n';
+	const result = await runControls(
+		host,
+		{ "trivial-module": CONTROL_EXPECTATIONS.node["trivial-module"] },
+		{
+			"trivial-module": `${emit}emit({ outcome: "ran", evidence: 42 });\nconsole.log("JSHOST:__NONCE__:{oops");\n`,
+		},
+	);
+	assert.equal(result.pass, false);
+	assert.match(result.results[0].reason, /1 malformed/);
+});
+
+// fakeHost wraps node: controls run for real, while the load probe answers
+// with a fixed describe line, optionally followed by a malformed tagged line.
+function fakeHost(t, malformed) {
+	const dir = tempDir(t, "js-host-fake-");
+	const script = path.join(dir, "fake-host");
+	const describe =
+		'{"phase":"describe","ok":true,"describe":{"id":"baseline-jcs","version":"0.1.0"},"runtime":{"name":"node","version":"0"}}';
+	fs.writeFileSync(
+		script,
+		`#!/bin/sh
+for last; do :; done
+if [ "$last" = "shim.mjs" ]; then
+	read nonce
+	printf 'JSHOST:%s:%s\\n' "$nonce" '${describe}'
+	${malformed ? `printf 'JSHOST:%s:{oops\\n' "$nonce"` : ""}
+	exit 0
+fi
+exec ${JSON.stringify(process.execPath)} "$@"
+`,
+	);
+	fs.chmodSync(script, 0o755);
+	return {
+		env: "node",
+		binary: script,
+		args: [],
+		transport: "transport-node.mjs",
+	};
+}
+
+test("a load probe with a malformed extra result line refuses the handshake", async (t) => {
+	const subject = loadSubject("baseline-jcs");
+	const clean = await handshake(subject, fakeHost(t, false));
+	assert.equal(clean.ok, true, clean.reason);
+	const dirty = await handshake(subject, fakeHost(t, true));
+	assert.equal(dirty.ok, false);
+	assert.match(dirty.reason, /1 malformed/);
+});
+
+// --- GR-06: output bytes that are not UTF-8 ----------------------------------
+
+test("non-UTF-8 output keeps its digest and omits canonical_value at any size", (t) => {
+	for (const [label, bytesSource, expected] of [
+		["one 0xff byte", "new Uint8Array([0xff])", Buffer.from([0xff])],
+		[
+			"4097 0xff bytes",
+			"new Uint8Array(4097).fill(0xff)",
+			Buffer.alloc(4097, 0xff),
+		],
+		[
+			"4097 ASCII bytes",
+			"new Uint8Array(4097).fill(0x31)",
+			Buffer.alloc(4097, 0x31),
+		],
+	]) {
+		const dir = tempSubject(
+			t,
+			`${DESCRIBE}export function projectJcs() { return { ok: true, bytes: ${bytesSource} }; }\n`,
+		);
+		const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
+		assert.equal(r.code, 0, `${label}: ${r.stderr}`);
+		const resp = JSON.parse(r.stdout);
+		assert.equal(resp.status, "ok", label);
+		assert.equal(resp.output_bytes, expected.length, label);
+		assert.equal(resp.output_sha256, sha256(expected), label);
+		assert.equal(resp.canonical_value, undefined, label);
+	}
+});

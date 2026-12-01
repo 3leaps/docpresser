@@ -12,7 +12,10 @@
 // Case: reads one CaseRequest from stdin, runs it in a fresh host process, and
 // prints one CaseResponse. Failures that are not a subject answer (a subject
 // exception, an unmapped refusal code, a missing result) exit non-zero with no
-// stdout, so they are recorded as a crash rather than as a refusal.
+// stdout, so they are recorded as a crash rather than as a refusal. A host that
+// terminates abnormally is mirrored: the driver dies by the same signal, or
+// exits with the same code, and writes the host's status to stderr as a line
+// prefixed "js-host-host-failure: ".
 import fs from "node:fs";
 
 import {
@@ -65,10 +68,49 @@ async function main() {
 	process.stdout.write(`${JSON.stringify(response)}\n`);
 }
 
-main().catch((err) => {
-	const code = err instanceof BridgeError ? err.exitCode : 3;
+// Fatal signals a host can die by that the driver can re-raise on itself.
+// Others (for example SIGPIPE, which Node ignores) end the driver with exit 3.
+const MIRRORED_SIGNALS = new Set([
+	"SIGKILL",
+	"SIGTERM",
+	"SIGINT",
+	"SIGHUP",
+	"SIGQUIT",
+	"SIGABRT",
+	"SIGSEGV",
+	"SIGBUS",
+	"SIGILL",
+	"SIGFPE",
+	"SIGTRAP",
+	"SIGSYS",
+	"SIGALRM",
+	"SIGXCPU",
+	"SIGXFSZ",
+]);
+
+function sleep(ms) {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+main().catch(async (err) => {
+	const bridgeError = err instanceof BridgeError ? err : null;
 	process.stderr.write(
 		`js-host: ${err instanceof Error ? err.message : String(err)}\n`,
 	);
-	process.exit(code);
+	if (bridgeError?.failure) {
+		process.stderr.write(
+			`js-host-host-failure: ${JSON.stringify(bridgeError.failure)}\n`,
+		);
+	}
+	if (bridgeError?.holdMs) {
+		await sleep(bridgeError.holdMs);
+	}
+	const sig = bridgeError?.hostSignal;
+	if (sig && MIRRORED_SIGNALS.has(sig)) {
+		// Mirror the host's death so the coordinator records the same signal.
+		process.removeAllListeners(sig);
+		process.kill(process.pid, sig);
+		await sleep(200);
+	}
+	process.exit(bridgeError ? bridgeError.exitCode : 3);
 });

@@ -280,7 +280,7 @@ test("a subject reporting another identity than it declares fails the handshake"
 	assert.match(r.stderr, /declared test-subject@1.0.0/);
 });
 
-test("the bridge deadline kills a hung host", (t) => {
+test("the bridge deadline kills a hung host group, then exits 124", (t) => {
 	const dir = tempSubject(
 		t,
 		`${DESCRIBE}export function projectJcs() { for (;;) {} }\n`,
@@ -288,13 +288,15 @@ test("the bridge deadline kills a hung host", (t) => {
 	const started = Date.now();
 	const r = drive(
 		["--subject", dir, "--env", "node"],
-		request("1", { budgets: { max_wall_ms: 300 } }),
+		request("1", { budgets: { max_wall_ms: 400 } }),
 	);
-	assert.ok(Date.now() - started < 5000, "deadline did not fire");
+	const elapsed = Date.now() - started;
+	assert.ok(elapsed < 6000, `took ${elapsed} ms`);
+	assert.ok(elapsed >= 2000, "the driver did not wait past the case wall time");
 	assert.equal(r.code, 124, r.stderr);
 	assert.equal(r.stdout, "");
-	const pid = Number(/killed host pid (\d+)/.exec(r.stderr)[1]);
-	assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+	const pgid = Number(/killed host group (\d+)/.exec(r.stderr)[1]);
+	assert.throws(() => process.kill(-pgid, 0), { code: "ESRCH" });
 });
 
 test("subject failures that are not answers exit non-zero with no stdout", (t) => {

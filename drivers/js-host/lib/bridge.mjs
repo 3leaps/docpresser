@@ -18,6 +18,7 @@ export const PROTOCOL_VERSION = "docpresser-driver/v0";
 const LIB_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const DRIVER_DIR = path.dirname(LIB_DIR);
 const SHIM_PATH = path.join(LIB_DIR, "shim.mjs");
+const SUPERVISOR_PATH = path.join(LIB_DIR, "supervisor.mjs");
 
 // Environments this build implements, and the ones it names but refuses.
 export const ENVIRONMENTS = ["node", "deno", "bun"];
@@ -29,15 +30,27 @@ export const PLANNED_ENVIRONMENTS = [
 
 // Host command lines. The script path is appended. Deno runs with no
 // permission flags, so file, network, environment and subprocess access are
-// denied, and it never fetches or prompts.
+// denied, and it never fetches or prompts. transport names the result
+// transport copied into each case directory.
 const HOSTS = {
-	node: { binary: "node", args: [] },
+	node: { binary: "node", args: [], transport: "transport-node.mjs" },
 	deno: {
 		binary: "deno",
 		args: ["run", "--no-prompt", "--cached-only", "--no-config", "--no-lock"],
+		transport: "transport-deno.mjs",
 	},
-	bun: { binary: "bun", args: ["--no-install"] },
+	bun: {
+		binary: "bun",
+		args: ["--no-install"],
+		transport: "transport-node.mjs",
+	},
 };
+
+// Per-run deadlines. A handshake runs four controls and a load probe and must
+// finish inside the coordinator's 10-second handshake timeout.
+const HANDSHAKE_RUN_DEADLINE_MS = 1500;
+// After a group kill, wait at most this long for the pipes to close.
+const CLOSE_GRACE_MS = 2000;
 
 // Only these variables reach the host. HOME and TMPDIR point at the case
 // directory; nothing from the coordinator's environment passes through.
@@ -67,16 +80,51 @@ const V0_PHASE = {
 	limit: "limit",
 };
 
+// BridgeError ends the driver with exitCode and no stdout. A host that
+// terminated abnormally is mirrored instead: hostSignal re-raises the host's
+// signal on the driver, so the coordinator records the same signal. holdMs
+// keeps the driver alive first (see the case deadline).
 export class BridgeError extends Error {
-	constructor(message, exitCode = 3) {
+	constructor(message, exitCode = 3, extra = {}) {
 		super(message);
 		this.name = "BridgeError";
 		this.exitCode = exitCode;
+		this.hostSignal = extra.hostSignal || null;
+		this.holdMs = extra.holdMs || 0;
+		this.failure = extra.failure || null;
 	}
 }
 
 function sha256Hex(data) {
 	return crypto.createHash("sha256").update(data).digest("hex");
+}
+
+// Process groups of supervisors still running. They are killed when the
+// driver exits or is asked to terminate, so no host outlives the driver.
+const liveGroups = new Set();
+
+function killGroup(pgid) {
+	try {
+		process.kill(-pgid, "SIGKILL");
+	} catch {
+		// already gone
+	}
+	liveGroups.delete(pgid);
+}
+
+function killAllGroups() {
+	for (const pgid of [...liveGroups]) {
+		killGroup(pgid);
+	}
+}
+
+process.on("exit", killAllGroups);
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+	process.on(sig, () => {
+		killAllGroups();
+		process.removeAllListeners(sig);
+		process.kill(process.pid, sig);
+	});
 }
 
 // resolveBinary finds the host executable on PATH and returns its real path.
@@ -144,7 +192,7 @@ export function loadSubject(arg) {
 	for (const [code, mapped] of Object.entries(manifest.codes)) {
 		if (
 			!mapped ||
-			!(mapped.phase in V0_PHASE) ||
+			!Object.hasOwn(V0_PHASE, mapped.phase) ||
 			typeof mapped.kind !== "string"
 		) {
 			throw new BridgeError(
@@ -153,13 +201,14 @@ export function loadSubject(arg) {
 			);
 		}
 	}
-	const entryPath = path.join(dir, manifest.entry);
-	if (path.dirname(path.resolve(entryPath)) !== path.resolve(dir)) {
+	// The entry is a plain .mjs file name in the subject directory.
+	if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.mjs$/.test(manifest.entry)) {
 		throw new BridgeError(
-			"subject.json: entry must name a file in the subject directory",
+			"subject.json: entry must be a .mjs file name in the subject directory",
 			2,
 		);
 	}
+	const entryPath = path.join(dir, manifest.entry);
 	let entryBytes;
 	try {
 		entryBytes = fs.readFileSync(entryPath);
@@ -190,7 +239,7 @@ export function resolveHost(env) {
 	if (binary === null) {
 		throw new BridgeError(`host runtime ${spec.binary} is not on PATH`, 2);
 	}
-	return { env, binary, args: spec.args };
+	return { env, binary, args: spec.args, transport: spec.transport };
 }
 
 function makeWorkDir() {
@@ -205,9 +254,10 @@ function removeWorkDir(dir) {
 	}
 }
 
-// runHost runs one script under the host and collects its result lines.
-// The host stays in the bridge's process group, so the coordinator's
-// containment kill reaches it; the bridge's own deadline kills it directly.
+// runHost runs one script under the host, inside a supervisor that leads its
+// own process group (see supervisor.mjs). On the deadline or an output
+// overflow the whole group is killed. The result includes the host's exit
+// status as the supervisor observed it (status), or null when there is none.
 export function runHost(
 	host,
 	workDir,
@@ -217,85 +267,180 @@ export function runHost(
 	maxStdoutBytes = 256 * 1024 * 1024,
 ) {
 	return new Promise((resolve) => {
-		const child = spawn(host.binary, [...host.args, script], {
+		const supervisor = spawn(process.execPath, [SUPERVISOR_PATH], {
 			cwd: workDir,
-			env: hostEnv(host.env, workDir),
-			stdio: ["ignore", "pipe", "pipe"],
+			env: {},
+			detached: true,
+			stdio: ["pipe", "pipe", "pipe", "pipe"],
 		});
+		const pgid = supervisor.pid;
+		if (pgid !== undefined) {
+			liveGroups.add(pgid);
+		}
 		const out = [];
 		let outBytes = 0;
 		let overflow = false;
 		let err = "";
+		let statusText = "";
 		let timedOut = false;
-		const timer = setTimeout(() => {
-			timedOut = true;
-			child.kill("SIGKILL");
-		}, deadlineMs);
-		child.stdout.on("data", (chunk) => {
-			outBytes += chunk.length;
-			if (outBytes > maxStdoutBytes) {
-				overflow = true;
-				child.kill("SIGKILL");
+		let finished = false;
+		let graceTimer = null;
+
+		const finish = (spawnError) => {
+			if (finished) {
 				return;
 			}
-			out.push(chunk);
-		});
-		child.stderr.on("data", (chunk) => {
-			if (err.length < 8192) {
-				err += chunk.toString("utf8");
+			finished = true;
+			clearTimeout(deadline);
+			clearTimeout(graceTimer);
+			if (pgid !== undefined) {
+				killGroup(pgid);
 			}
-		});
-		const finish = (exitCode, signal, spawnError) => {
-			clearTimeout(timer);
+			for (const stream of supervisor.stdio) {
+				stream?.destroy();
+			}
+			let status = null;
+			const line = statusText.split("\n")[0];
+			if (line) {
+				try {
+					status = JSON.parse(line);
+				} catch {
+					status = null;
+				}
+			}
 			const prefix = `JSHOST:${nonce}:`;
 			const results = [];
 			let malformed = 0;
-			for (const line of Buffer.concat(out).toString("utf8").split("\n")) {
-				if (!line.startsWith(prefix)) {
+			for (const l of Buffer.concat(out).toString("utf8").split("\n")) {
+				if (!l.startsWith(prefix)) {
 					continue;
 				}
 				try {
-					results.push(JSON.parse(line.slice(prefix.length)));
+					results.push(JSON.parse(l.slice(prefix.length)));
 				} catch {
 					malformed++;
 				}
 			}
 			resolve({
-				exitCode,
-				signal,
+				status,
 				timedOut,
 				overflow,
-				spawnError,
-				pid: child.pid,
+				spawnError: spawnError || status?.spawn_error || null,
+				pid: pgid,
 				results,
 				malformed,
 				stderr: err.slice(0, 8192),
 			});
 		};
-		child.on("error", (e) => finish(null, null, e.message));
-		child.on("close", (code, signal) => finish(code, signal, null));
+		const killAndFinishSoon = () => {
+			if (pgid !== undefined) {
+				killGroup(pgid);
+			}
+			graceTimer = setTimeout(() => finish(null), CLOSE_GRACE_MS);
+		};
+		const deadline = setTimeout(() => {
+			timedOut = true;
+			killAndFinishSoon();
+		}, deadlineMs);
+
+		supervisor.stdout.on("data", (chunk) => {
+			outBytes += chunk.length;
+			if (outBytes > maxStdoutBytes) {
+				if (!overflow) {
+					overflow = true;
+					killAndFinishSoon();
+				}
+				return;
+			}
+			out.push(chunk);
+		});
+		supervisor.stderr.on("data", (chunk) => {
+			if (err.length < 8192) {
+				err += chunk.toString("utf8");
+			}
+		});
+		supervisor.stdio[3].on("data", (chunk) => {
+			statusText += chunk.toString("utf8");
+		});
+		supervisor.stdin.on("error", () => {});
+		supervisor.on("error", (e) => finish(e.message));
+		supervisor.on("close", () => finish(null));
+		supervisor.stdin.write(
+			`${JSON.stringify({
+				binary: host.binary,
+				args: [...host.args, script],
+				cwd: workDir,
+				env: hostEnv(host.env, workDir),
+				hostStdin: `${nonce}\n`,
+			})}\n`,
+		);
 	});
+}
+
+// abnormal describes a host that did not exit normally, or null.
+export function abnormal(observed) {
+	if (observed.timedOut) {
+		return "deadline exceeded";
+	}
+	if (observed.overflow) {
+		return "output exceeded the bridge cap";
+	}
+	if (observed.spawnError) {
+		return `host failed to start: ${observed.spawnError}`;
+	}
+	if (observed.status === null) {
+		return "no exit status from the host supervisor";
+	}
+	if (observed.status.signal) {
+		return `host killed by ${observed.status.signal}`;
+	}
+	if (observed.status.exit_code !== 0) {
+		return `host exited ${observed.status.exit_code}`;
+	}
+	return null;
 }
 
 function newNonce() {
 	return crypto.randomBytes(16).toString("hex");
 }
 
-// prepareCase writes the case directory: case.mjs, input.mjs, the shim and a
-// copy of the subject directory.
-function prepareCase(workDir, subject, mode, operation, input) {
-	const nonce = newNonce();
+// prepareCase writes the case directory: case.mjs, input.mjs, the shim, the
+// host's transport and a copy of the subject directory. It checks that the
+// copied entry is the one loadSubject hashed.
+function prepareCase(workDir, subject, host, mode, operation, input) {
+	const entry = `./subject/${subject.manifest.entry}`;
 	fs.writeFileSync(
 		path.join(workDir, "case.mjs"),
-		`export const nonce = ${JSON.stringify(nonce)};\nexport const mode = ${JSON.stringify(mode)};\nexport const operation = ${JSON.stringify(operation)};\n`,
+		// A literal import specifier: Deno admits statically known local
+		// modules without read permission.
+		`export const entry = ${JSON.stringify(entry)};\nexport const loadEntry = () => import(${JSON.stringify(entry)});\nexport const mode = ${JSON.stringify(mode)};\nexport const operation = ${JSON.stringify(operation)};\n`,
 	);
 	fs.writeFileSync(
 		path.join(workDir, "input.mjs"),
 		`export const inputBase64 = ${JSON.stringify(Buffer.from(input).toString("base64"))};\n`,
 	);
 	fs.copyFileSync(SHIM_PATH, path.join(workDir, "shim.mjs"));
+	fs.copyFileSync(
+		path.join(LIB_DIR, host.transport),
+		path.join(workDir, "transport.mjs"),
+	);
 	fs.cpSync(subject.dir, path.join(workDir, "subject"), { recursive: true });
-	return nonce;
+	const copied = sha256Hex(
+		fs.readFileSync(path.join(workDir, "subject", subject.manifest.entry)),
+	);
+	if (copied !== subject.entrySha256) {
+		throw new BridgeError("the subject entry changed while it was copied");
+	}
+	return newNonce();
+}
+
+function hostStatusFact(observed) {
+	return {
+		exit_code: observed.status ? observed.status.exit_code : null,
+		signal: observed.status ? observed.status.signal : null,
+		timed_out: observed.timedOut,
+		stderr_tail: observed.stderr.slice(-500),
+	};
 }
 
 // runControls runs every control expected for the environment. It returns the
@@ -327,18 +472,9 @@ export async function runControls(host, expectations, sources) {
 				workDir,
 				"control.mjs",
 				nonce,
-				15000,
+				HANDSHAKE_RUN_DEADLINE_MS,
 				1024 * 1024,
 			);
-			if (observed.spawnError) {
-				results.push({
-					id,
-					expected,
-					pass: false,
-					reason: `host failed to start: ${observed.spawnError}`,
-				});
-				continue;
-			}
 			const verdict = evaluateControl(expected, observed);
 			results.push({
 				id,
@@ -347,7 +483,7 @@ export async function runControls(host, expectations, sources) {
 					observed.results.length === 1
 						? observed.results[0]
 						: observed.results,
-				exit_code: observed.exitCode,
+				host: hostStatusFact(observed),
 				pass: verdict.pass,
 				reason: verdict.reason,
 			});
@@ -358,13 +494,9 @@ export async function runControls(host, expectations, sources) {
 	return { results, pass: results.length > 0 && results.every((r) => r.pass) };
 }
 
-async function hostFile(binary) {
-	return sha256Hex(fs.readFileSync(binary));
-}
-
 // handshake runs the controls and a load probe, and returns the handshake
-// object plus the facts record written to stderr.
-// controlSet overrides the expectations and sources (tests only).
+// object plus the facts record written to stderr. controlSet overrides the
+// expectations and sources (tests only); host may be a test host.
 export async function handshake(subject, host, controlSet = {}) {
 	const controls = await runControls(
 		host,
@@ -376,7 +508,7 @@ export async function handshake(subject, host, controlSet = {}) {
 		host: {
 			binary: { value: host.binary, provenance: "bridge-observed" },
 			binary_sha256: {
-				value: await hostFile(host.binary),
+				value: sha256Hex(fs.readFileSync(host.binary)),
 				provenance: "bridge-observed",
 			},
 			command: {
@@ -391,6 +523,7 @@ export async function handshake(subject, host, controlSet = {}) {
 		subject: {
 			id: { value: subject.manifest.id, provenance: "declared" },
 			version: { value: subject.manifest.version, provenance: "declared" },
+			entry: { value: subject.manifest.entry, provenance: "declared" },
 			entry_sha256: {
 				value: subject.entrySha256,
 				provenance: "bridge-observed",
@@ -412,22 +545,38 @@ export async function handshake(subject, host, controlSet = {}) {
 		const nonce = prepareCase(
 			workDir,
 			subject,
+			host,
 			"describe",
 			"",
 			new Uint8Array(),
 		);
-		probe = await runHost(host, workDir, "shim.mjs", nonce, 15000, 1024 * 1024);
+		probe = await runHost(
+			host,
+			workDir,
+			"shim.mjs",
+			nonce,
+			HANDSHAKE_RUN_DEADLINE_MS,
+			1024 * 1024,
+		);
 	} finally {
 		removeWorkDir(workDir);
 	}
-	const got = probe.results.length === 1 ? probe.results[0] : null;
-	if (got === null) {
+	facts.load_probe = {
+		host: hostStatusFact(probe),
+		provenance: "bridge-observed",
+	};
+	const failure = abnormal(probe);
+	if (failure !== null) {
+		return { ok: false, facts, reason: `load probe: ${failure}` };
+	}
+	if (probe.results.length !== 1 || probe.malformed !== 0) {
 		return {
 			ok: false,
 			facts,
-			reason: `load probe returned ${probe.results.length} result lines (exit ${probe.exitCode})`,
+			reason: `load probe returned ${probe.results.length} result lines and ${probe.malformed} malformed lines`,
 		};
 	}
+	const got = probe.results[0];
 	let runtime = { name: host.env, version: "" };
 	if (got.phase === "describe" && got.ok === true) {
 		runtime = got.runtime;
@@ -451,12 +600,18 @@ export async function handshake(subject, host, controlSet = {}) {
 		}
 		facts.host.runtime = { value: runtime, provenance: "host-reported" };
 		facts.load = { outcome: "loaded", provenance: "bridge-observed" };
-	} else {
+	} else if (got.phase === "load" || got.phase === "describe") {
 		facts.load = {
 			outcome: "failed",
 			error_class: got.error_class || "unknown",
 			message: got.message || "",
 			provenance: "bridge-observed",
+		};
+	} else {
+		return {
+			ok: false,
+			facts,
+			reason: `unexpected load probe phase ${JSON.stringify(got.phase)}`,
 		};
 	}
 	const runtimeLabel = runtime.version
@@ -477,14 +632,19 @@ export async function handshake(subject, host, controlSet = {}) {
 	};
 }
 
-function deadlineFor(request) {
+// caseTimeouts returns the coordinator's timeout for the case (max_wall_ms,
+// or its 5-second default) and the bridge's own host deadline, which is
+// shortly before it. On the deadline the bridge kills the host group and then
+// waits past the coordinator's timeout, so under containment the coordinator
+// records timeout_exceeded with no host left running; run standalone, the
+// bridge exits 124 after the wait.
+export function caseTimeouts(request) {
 	const wall =
 		request.budgets && Number(request.budgets.max_wall_ms) > 0
 			? Number(request.budgets.max_wall_ms)
 			: 5000;
-	// One second past the coordinator's own timeout, so under containment the
-	// coordinator's kill (recorded as timeout_exceeded) always comes first.
-	return wall + 1000;
+	const margin = Math.min(300, Math.floor(wall / 4));
+	return { wall, hostDeadline: wall - margin, holdMs: margin + 2000 };
 }
 
 // runCase answers one CaseRequest. It returns the response object, or throws
@@ -512,12 +672,14 @@ export async function runCase(subject, host, request) {
 		return { ...base, status: "unsupported", error_code: "unsupported_format" };
 	}
 	const input = Buffer.from(request.input_base64 || "", "base64");
+	const timeouts = caseTimeouts(request);
 	const workDir = makeWorkDir();
 	let observed;
 	try {
 		const nonce = prepareCase(
 			workDir,
 			subject,
+			host,
 			"run",
 			request.operation,
 			input,
@@ -527,26 +689,33 @@ export async function runCase(subject, host, request) {
 			workDir,
 			"shim.mjs",
 			nonce,
-			deadlineFor(request),
+			timeouts.hostDeadline,
 		);
 	} finally {
 		removeWorkDir(workDir);
 	}
-	if (observed.timedOut) {
-		throw new BridgeError(
-			`host deadline exceeded; killed host pid ${observed.pid}`,
-			124,
-		);
-	}
-	if (observed.spawnError) {
-		throw new BridgeError(`host failed to start: ${observed.spawnError}`);
-	}
-	if (observed.overflow) {
-		throw new BridgeError("host output exceeded the bridge cap");
+	const failure = abnormal(observed);
+	if (failure !== null) {
+		const fact = hostStatusFact(observed);
+		if (observed.timedOut) {
+			throw new BridgeError(
+				`host deadline exceeded; killed host group ${observed.pid}`,
+				124,
+				{ holdMs: timeouts.holdMs, failure: fact },
+			);
+		}
+		const code =
+			fact.exit_code !== null && fact.exit_code > 0 && fact.exit_code < 256
+				? fact.exit_code
+				: 3;
+		throw new BridgeError(`host terminated abnormally: ${failure}`, code, {
+			hostSignal: fact.signal,
+			failure: fact,
+		});
 	}
 	if (observed.results.length !== 1 || observed.malformed !== 0) {
 		throw new BridgeError(
-			`expected exactly one result line, got ${observed.results.length} (${observed.malformed} malformed; host exit ${observed.exitCode}, signal ${observed.signal}): ${observed.stderr.trim().slice(0, 300)}`,
+			`expected exactly one result line, got ${observed.results.length} (${observed.malformed} malformed): ${observed.stderr.trim().slice(0, 300)}`,
 		);
 	}
 	const got = observed.results[0];
@@ -579,12 +748,17 @@ export async function runCase(subject, host, request) {
 			output_bytes: bytes.length,
 			document_count: 1,
 		};
+		// canonical_value only for small outputs that are valid UTF-8; the
+		// digest and length are reported either way.
 		if (bytes.length > 0 && bytes.length <= 4096) {
-			const text = new TextDecoder("utf-8", {
-				fatal: true,
-				ignoreBOM: true,
-			}).decode(bytes);
-			response.canonical_value = text;
+			try {
+				response.canonical_value = new TextDecoder("utf-8", {
+					fatal: true,
+					ignoreBOM: true,
+				}).decode(bytes);
+			} catch {
+				// not UTF-8: omit canonical_value
+			}
 		}
 		return response;
 	}

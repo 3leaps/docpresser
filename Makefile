@@ -344,7 +344,7 @@ driver-serde-yaml-rust:  ## Build and test the Rust serde_yaml driver from its c
 	cd drivers/serde-yaml-rust && cargo build --release --locked && cargo test --release --locked
 
 driver-js-host:  ## Test the JavaScript runtime-host driver (deno and bun cases are skipped when not installed)
-	cd drivers/js-host && node --test test/bridge.test.mjs
+	cd drivers/js-host && node --test test/bridge.test.mjs test/hardening.test.mjs
 
 lint:  ## Run lint checks with goneat
 	@if [ -z "$(GONEAT_BIN)" ]; then echo "❌ goneat not found. Run 'make bootstrap' first."; exit 1; fi

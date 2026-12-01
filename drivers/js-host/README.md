@@ -53,11 +53,16 @@ The handshake:
    `subject.json`;
 3. prints the handshake reply on stdout.
 
+A load probe whose host exits non-zero or by a signal, or that returns
+anything other than exactly one well-formed result line, refuses the
+handshake.
+
 The coordinator rejects unknown handshake fields, so the recorded facts go to
 stderr as one JSON line prefixed `js-host-facts: `: the environment, host
 binary path and sha256, command line, environment keys, runtime name and
-version as reported by the host, subject identity and entry sha256, the load
-outcome, and every control result. Each fact carries its provenance
+version as reported by the host, subject identity, entry name and entry
+sha256, the load outcome, the load probe's exit status, and every control
+result with its host's exit status. Each fact carries its provenance
 (`declared`, `bridge-observed` or `host-reported`). `docpresser run` does not
 record stderr; copy the line into the run's packet.
 
@@ -69,9 +74,11 @@ and error class are recorded in the facts line, and every case is answered
 
 Each control is a small module run by the host exactly like a case. It passes
 only when it gives its expected result for the expected reason: a control
-expected to run must exit 0 and report the exact value its operation
-computes. A missing, duplicated or malformed result fails it. Any failed
-control refuses the handshake, so nothing is recorded for that environment.
+expected to run must report the exact value its operation computes. Every
+control must also terminate normally (exit 0, no signal) with exactly one
+well-formed result line; a missing, duplicated or malformed line fails it.
+Any failed control refuses the handshake, so nothing is recorded for that
+environment.
 
 | Control                                        | node               | deno               | bun                |
 | ---------------------------------------------- | ------------------ | ------------------ | ------------------ |
@@ -82,25 +89,66 @@ control refuses the handshake, so nothing is recorded for that environment.
 
 ## Cases
 
-Each case runs in a fresh host process, in a new directory holding the
-subject copy, a shim, `case.mjs` and `input.mjs` (the input as a base64
-literal, so the subject needs no file access). The shim prints one result
-line tagged with a per-case nonce; other console output is ignored.
+Each case runs in a fresh host process, in a new directory holding a copy of
+the subject directory, the shim, the host's result transport, `case.mjs` and
+`input.mjs` (the input as a base64 literal, so the subject needs no file
+access). `case.mjs` imports exactly the entry named in `subject.json`, and the
+bridge checks that the copied entry has the sha256 it recorded.
 
-- Output: the bridge computes `output_sha256` and `output_bytes`. For outputs
-  of 4096 bytes or fewer it also sets `canonical_value`.
+### Result path
+
+The subject runs in the same realm as the shim, so the shim fixes everything
+it needs before it imports the subject:
+
+- the per-case nonce arrives on the host's stdin and is read to the end
+  before the subject loads, so the subject cannot read it;
+- the result line is written by the host's transport module (`node:fs` for
+  node and bun, `Deno.stdout` for deno), whose functions were bound before
+  the subject loaded, so replacing `console`, `process.stdout`, `fs` exports
+  or `Deno.stdout` does not intercept or suppress it;
+- the line is built from primitives, captured functions and literal arrays,
+  never `JSON.stringify`, `toJSON`, `btoa` or prototype methods;
+- output bytes are accepted only from a genuine `Uint8Array`, checked and
+  copied with captured typed-array intrinsics.
+
+The bridge accepts exactly one line tagged with the nonce and no malformed
+tagged line.
+
+### Process tree
+
+Each host runs under a small supervisor (`lib/supervisor.mjs`) that leads its
+own process group. When the host exits, the supervisor reports its exit
+status on a separate pipe and kills the whole group, so a descendant that
+still holds the output pipes cannot delay or outlive the case. If the driver
+itself goes away, including by `SIGKILL` from the coordinator, the
+supervisor's stdin closes and it kills the group. The driver also kills every
+live group when it exits or receives `SIGTERM`, `SIGINT` or `SIGHUP`. A host
+that leaves its process group on purpose (`setsid`) is not contained; OS-level
+isolation is outside this driver.
+
+### Answers
+
+- Output: the bridge computes `output_sha256` and `output_bytes`. It also
+  sets `canonical_value` when the output is 4096 bytes or fewer and valid
+  UTF-8; otherwise `canonical_value` is omitted.
 - Refusal: `status: "error"`, with `error_phase` and `error_code` from the
   subject's code map. The v0 observation schema has no `value` phase, so
   value-class refusals (`lone_surrogate`, `noncharacter`,
   `integer_outside_binary64`, `non_finite_number`) are reported with
   `error_phase: "resolution"`.
 - Unsupported operation or format: answered without starting the host.
+- Abnormal host termination is never an answer, whatever the host printed.
+  The driver writes the host's status to stderr as one line prefixed
+  `js-host-host-failure: ` and mirrors it: it dies by the same signal, or
+  exits with the same code, so the coordinator records the host's crash.
 - Not a subject answer: a subject exception, an unmapped code, a malformed
   result, or a missing result exits 3 with no stdout, so the run records a
   crash rather than a refusal.
-- Deadline: the host stays in the driver's process group, so the
-  coordinator's timeout kills it. The bridge also kills the host 1 second
-  after the case's `max_wall_ms` (5 seconds by default) and exits 124.
+- Deadline: the bridge kills the host's group shortly before the case's
+  `max_wall_ms` (5 seconds by default), then waits past it. Under
+  containment the coordinator's own timeout ends the driver and is recorded
+  as `timeout_exceeded`, with no host left running. Run on its own, the
+  driver exits 124 after the wait.
 
 ## Tests
 
