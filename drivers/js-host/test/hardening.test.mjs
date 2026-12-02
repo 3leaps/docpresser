@@ -991,6 +991,7 @@ test("no module in the driver process writes to stderr except the writer", () =>
 		"lib/bridge.mjs",
 		"lib/browser.mjs",
 		"lib/controls.mjs",
+		"lib/package.mjs",
 		"lib/stderr.mjs",
 		"lib/workerd.mjs",
 	]);

@@ -7,12 +7,15 @@ no npm dependencies; the subject runs in a separate host process.
 ```sh
 node drivers/js-host/driver.mjs --subject <name|/absolute/dir> --env <environment> \
     [--browser </absolute/path/to/chrome-headless-shell>] \
-    [--workerd </absolute/path/to/workerd>]
+    [--workerd </absolute/path/to/workerd>] \
+    [--packages </absolute/dir/of/package/archives>]
 ```
 
 `--subject` is the name of a bundled subject under `subjects/`, or an
 absolute path to a subject adapter directory. A relative path is refused,
 because `docpresser run` starts the driver in a scratch directory.
+`--packages` is the directory a package subject's archive is read from (see
+below).
 
 ## Environments
 
@@ -155,16 +158,70 @@ A subject directory holds:
 - `subject.json`: `id`, `version`, `entry`, `formats`, `operations`, and
   `codes`, which maps each refusal code the subject returns to a refusal
   class `{phase, kind}`. `checks` lists the classes the subject actually
-  detects.
+  detects. `profiles`, when present, lists the request profiles the subject
+  accepts; `package`, when present, names a package archive (below).
 - the entry module named by `entry`: a pure ES module with no `node:` imports
   and no filesystem or network access. It exports `describe()`, returning
-  `{ id, version }`, and one function per operation (`projectJcs(bytes)` for
-  `project_jcs`). An operation returns `{ ok: true, bytes: Uint8Array }` or
-  `{ ok: false, code, limit? }`.
+  `{ id, version }`, and one function per operation (`projectJcs` for
+  `project_jcs`, `projectIjson` for `project_ijson`), called as
+  `fn(bytes, { profile })`. An operation returns
+  `{ ok: true, bytes: Uint8Array }` or `{ ok: false, code, limit? }`.
 
-`subjects/baseline-jcs/` is a small RFC 8785 reference built on `JSON.parse`.
-It shows that an environment runs plain ES modules. It is not a conformance
-target; its entry module lists what it does and does not check.
+A request whose `profile` is not in the subject's `profiles` is answered
+`unsupported` with `error_code` `unsupported_profile`, without starting the
+host. A request without a profile reaches the subject with `profile: ""`,
+and the subject uses its own defaults.
+
+### Package subjects
+
+A subject can run a published or locally packed package without bundling it.
+`subject.json` names the archive (a gzipped tar, as `npm pack` writes) and its
+digest:
+
+```json
+"package": {
+  "file": "name-1.2.3.tgz",
+  "sha256": "<64 lowercase hex digits>",
+  "source": { "version": "1.2.3", "integrity": "..." }
+}
+```
+
+`source` is optional and free-form (string values only); it is recorded as
+declared. The archive is read from the `--packages` directory when the
+subject loads, before any host runs. An archive that does not match `sha256`
+is refused (exit 2). The bridge reads the archive itself, without `tar`: it
+accepts only regular files and directories under the archive's `package/`
+directory, at plain relative paths, and refuses the whole archive for an
+absolute path, a `.` or `..` segment, a path outside `package/`, a link or
+any other entry type, a repeated path or a path below a file, or more than
+64 MiB unpacked. A subject directory with its own `package` entry is
+refused.
+
+For each case and the load probe, the bridge writes the archive's files
+(without the `package/` prefix) to `subject/package/` in the case directory:
+each file created exclusively, then every file and directory made read-only.
+The entry imports the package by relative path, for example
+`./package/dist/index.js`; there is no `node_modules` resolution and no
+network access. The facts line records the archive's file name, its sha256
+as the bridge computed it, its file count and the declared `source`.
+
+### Bundled subjects
+
+- `subjects/baseline-jcs/` is a small RFC 8785 reference built on
+  `JSON.parse`. It shows that an environment runs plain ES modules. It is not
+  a conformance target; its entry module lists what it does and does not
+  check.
+- `subjects/canonprims-ts/` runs the canonprims TypeScript package built
+  without WebAssembly, from source commit `4dba731` (`project_jcs`). Request
+  profiles map to canonprims limits; refusal codes pass through.
+- `subjects/yamlprims-ts/` runs `@3leaps/yamlprims` 0.3.1 from npm
+  (`project_ijson` over YAML). The package compiles WebAssembly when it is
+  imported, so environments that refuse WebAssembly compilation refuse or
+  fail its load. Its output is I-JSON in source member order, not the
+  RFC 8785 member sort, so it does not offer `project_jcs`. Profiles that
+  keep `<<` as a key are not offered: the I-JSON projection refuses them.
+
+The package archives are not in the repository.
 
 ## Handshake
 
@@ -343,7 +400,9 @@ isolation is outside this driver.
   UTF-8, including an empty output (`""`); otherwise `canonical_value` is
   omitted.
 - Refusal: `status: "error"`, with `error_phase` and `error_code` from the
-  subject's code map. The v0 observation schema has no `value` phase, so
+  subject's code map; a code mapped to the `limit` phase is answered
+  `status: "refused_bounded"`, as the native drivers do. A `limit` name the
+  subject returns has no field in a v0 response and is not reported. The v0 observation schema has no `value` phase, so
   value-class refusals (`lone_surrogate`, `noncharacter`,
   `integer_outside_binary64`, `non_finite_number`) are reported with
   `error_phase: "resolution"`.
@@ -373,7 +432,9 @@ Deno and Bun cases are skipped when those runtimes are not installed. The
 browser tests need the pinned browser and the edge tests the pinned workerd:
 set `JS_HOST_TEST_BROWSER` and `JS_HOST_TEST_WORKERD` to the binary paths the
 fetch scripts printed; without them those tests are skipped, with that
-reason. Both fetch scripts' offline tests run with the target. Each
+reason. The package mechanism is tested offline with archives the tests
+build; the bundled package subjects' tests need their archives: set
+`JS_HOST_TEST_SUBJECTS` to the directory holding them, or they are skipped. Both fetch scripts' offline tests run with the target. Each
 test file fails if a supervisor outlives the driver that started it, and the
 target then fails if any supervisor of this checkout, or any process of the
 browser in `JS_HOST_TEST_BROWSER` or the workerd in `JS_HOST_TEST_WORKERD`, is

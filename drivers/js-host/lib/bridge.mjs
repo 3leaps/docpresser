@@ -22,6 +22,12 @@ import {
 	startSiteServer,
 	writePage,
 } from "./browser.mjs";
+import {
+	loadPackage,
+	makeTreeWritable,
+	PackageError,
+	writePackage,
+} from "./package.mjs";
 import { hex, writeMessage } from "./stderr.mjs";
 import {
 	CASE_INDEX,
@@ -183,7 +189,10 @@ export function resolveBinary(name) {
 
 // loadSubject reads a subject adapter directory. A bare name selects a
 // bundled subject under subjects/; anything else must be an absolute path.
-export function loadSubject(arg) {
+// A subject that names a package archive needs options.packages, the
+// absolute directory the archive is read from; the archive must match the
+// digest in subject.json and is checked here, before any host runs.
+export function loadSubject(arg, options = {}) {
 	let dir;
 	if (/^[a-z0-9][a-z0-9-]*$/.test(arg)) {
 		dir = path.join(DRIVER_DIR, "subjects", arg);
@@ -247,6 +256,21 @@ export function loadSubject(arg) {
 			2,
 		);
 	}
+	if (manifest.profiles !== undefined) {
+		if (
+			!Array.isArray(manifest.profiles) ||
+			!manifest.profiles.every((p) => typeof p === "string" && p !== "")
+		) {
+			throw new BridgeError(
+				"subject.json: profiles must be an array of non-empty strings",
+				2,
+			);
+		}
+	}
+	const pkg =
+		manifest.package === undefined
+			? null
+			: loadSubjectPackage(dir, manifest.package, options.packages);
 	const entryPath = path.join(dir, manifest.entry);
 	let entryBytes;
 	try {
@@ -256,7 +280,71 @@ export function loadSubject(arg) {
 			detail: { path: entryPath, error: err.message },
 		});
 	}
-	return { dir, manifest, entryPath, entrySha256: sha256Hex(entryBytes) };
+	return {
+		dir,
+		manifest,
+		entryPath,
+		entrySha256: sha256Hex(entryBytes),
+		package: pkg,
+	};
+}
+
+// loadSubjectPackage checks a subject.json package declaration and loads the
+// archive it names from packagesDir.
+function loadSubjectPackage(dir, declared, packagesDir) {
+	if (
+		declared === null ||
+		typeof declared !== "object" ||
+		typeof declared.file !== "string" ||
+		!/^[A-Za-z0-9][A-Za-z0-9._+-]*\.tgz$/.test(declared.file) ||
+		typeof declared.sha256 !== "string" ||
+		!/^[0-9a-f]{64}$/.test(declared.sha256) ||
+		(declared.source !== undefined &&
+			(declared.source === null ||
+				typeof declared.source !== "object" ||
+				Array.isArray(declared.source) ||
+				!Object.values(declared.source).every((v) => typeof v === "string")))
+	) {
+		throw new BridgeError(
+			"subject.json: package must give a .tgz file name, its sha256 and optional string source fields",
+			2,
+		);
+	}
+	if (typeof packagesDir !== "string" || !path.isAbsolute(packagesDir)) {
+		throw new BridgeError(
+			"the subject names a package archive: --packages must give an absolute directory",
+			2,
+			{ detail: { package: declared.file } },
+		);
+	}
+	// The archive is extracted to subject/package in each case directory.
+	if (fs.existsSync(path.join(dir, "package"))) {
+		throw new BridgeError(
+			"the subject directory has its own package entry; the archive is extracted there",
+			2,
+		);
+	}
+	let loaded;
+	try {
+		loaded = loadPackage(
+			path.join(packagesDir, declared.file),
+			declared.sha256,
+		);
+	} catch (err) {
+		if (err instanceof PackageError) {
+			throw new BridgeError(err.message, 2, {
+				detail: { package: declared.file, ...err.detail },
+			});
+		}
+		throw err;
+	}
+	return {
+		file: declared.file,
+		sha256: loaded.sha256,
+		source: declared.source ?? null,
+		entries: loaded.entries,
+		fileCount: loaded.fileCount,
+	};
 }
 
 // resolveHost returns the host for an environment. A browser environment
@@ -351,6 +439,13 @@ function makeWorkDir() {
 
 function removeWorkDir(dir) {
 	try {
+		fs.rmSync(dir, { recursive: true, force: true });
+		return;
+	} catch {
+		// an extracted package is read-only: make it writable and retry
+	}
+	try {
+		makeTreeWritable(dir);
 		fs.rmSync(dir, { recursive: true, force: true });
 	} catch {
 		// best effort; the containment scratch directory is removed anyway
@@ -1104,8 +1199,19 @@ export function runWorkerd(
 					res.on("error", () => {});
 				},
 			);
-			req.on("error", () => {
-				// workerd went away before answering: the run is incomplete.
+			req.on("error", (err) => {
+				// The socket file exists once workerd binds it, which can be
+				// before it listens: a refused connection is retried until
+				// the deadline. Any other error means workerd went away
+				// before answering, and the run is incomplete.
+				if (
+					!finished &&
+					httpStatus === undefined &&
+					!timedOut &&
+					(err.code === "ECONNREFUSED" || err.code === "ENOENT")
+				) {
+					poll = setTimeout(request, 10);
+				}
 			});
 			req.end();
 		};
@@ -1220,9 +1326,19 @@ function newNonce() {
 }
 
 // prepareCase writes the case directory: case.mjs, input.mjs, the shim, the
-// host's transport and a copy of the subject directory. It checks that the
-// copied entry is the one loadSubject hashed.
-function prepareCase(workDir, subject, host, mode, operation, input) {
+// host's transport, a copy of the subject directory and, for a subject with a
+// package, the archive's files (as loadSubject read them) in
+// subject/package. It checks that the copied entry is the one loadSubject
+// hashed.
+function prepareCase(
+	workDir,
+	subject,
+	host,
+	mode,
+	operation,
+	input,
+	profile = "",
+) {
 	const nonce = newNonce();
 	// A browser page is served from workDir/site; other hosts run in workDir.
 	if (host.kind === "browser") {
@@ -1241,7 +1357,7 @@ function prepareCase(workDir, subject, host, mode, operation, input) {
 		path.join(workDir, "case.mjs"),
 		// A literal import specifier: Deno admits statically known local
 		// modules without read permission.
-		`export const entry = ${JSON.stringify(entry)};\nexport const loadEntry = () => import(${JSON.stringify(entry)});\nexport const mode = ${JSON.stringify(mode)};\nexport const operation = ${JSON.stringify(operation)};\n`,
+		`export const entry = ${JSON.stringify(entry)};\nexport const loadEntry = () => import(${JSON.stringify(entry)});\nexport const mode = ${JSON.stringify(mode)};\nexport const operation = ${JSON.stringify(operation)};\nexport const profile = ${JSON.stringify(profile)};\n`,
 	);
 	fs.writeFileSync(
 		path.join(workDir, "input.mjs"),
@@ -1253,6 +1369,12 @@ function prepareCase(workDir, subject, host, mode, operation, input) {
 		path.join(workDir, "transport.mjs"),
 	);
 	fs.cpSync(subject.dir, path.join(workDir, "subject"), { recursive: true });
+	if (subject.package) {
+		writePackage(
+			subject.package.entries,
+			path.join(workDir, "subject", "package"),
+		);
+	}
 	const copied = sha256Hex(
 		fs.readFileSync(path.join(workDir, "subject", subject.manifest.entry)),
 	);
@@ -1531,6 +1653,23 @@ export async function handshake(subject, host, controlSet = {}) {
 		},
 		controls: controls.results,
 	};
+	if (subject.package) {
+		facts.subject.package = {
+			file: { value: subject.package.file, provenance: "declared" },
+			sha256: { value: subject.package.sha256, provenance: "bridge-observed" },
+			files: {
+				value: subject.package.fileCount,
+				provenance: "bridge-observed",
+			},
+			source: { value: subject.package.source, provenance: "declared" },
+		};
+	}
+	if (subject.manifest.profiles) {
+		facts.subject.profiles = {
+			value: subject.manifest.profiles,
+			provenance: "declared",
+		};
+	}
 	if (host.kind === "browser") {
 		facts.host.csp_header = { value: host.csp, provenance: "declared" };
 	}
@@ -1723,6 +1862,16 @@ export async function runCase(subject, host, request) {
 	if (!subject.manifest.formats.includes(request.format)) {
 		return { ...base, status: "unsupported", error_code: "unsupported_format" };
 	}
+	// A request profile must be one subject.json declares; without one the
+	// subject uses its own defaults.
+	const profile = typeof request.profile === "string" ? request.profile : "";
+	if (profile !== "" && !(subject.manifest.profiles ?? []).includes(profile)) {
+		return {
+			...base,
+			status: "unsupported",
+			error_code: "unsupported_profile",
+		};
+	}
 	const input = Buffer.from(request.input_base64 || "", "base64");
 	const timeouts = caseTimeouts(request);
 	const workDir = makeWorkDir();
@@ -1735,6 +1884,7 @@ export async function runCase(subject, host, request) {
 			"run",
 			request.operation,
 			input,
+			profile,
 		);
 		observed = await runIn(
 			host,
@@ -1870,9 +2020,11 @@ export async function runCase(subject, host, request) {
 			detail: { code: got.code },
 		});
 	}
+	// A limit refusal is reported as refused_bounded, as the native drivers
+	// do.
 	return {
 		...base,
-		status: "error",
+		status: mapped.phase === "limit" ? "refused_bounded" : "error",
 		error_phase: V0_PHASE[mapped.phase],
 		error_code: mapped.kind,
 	};

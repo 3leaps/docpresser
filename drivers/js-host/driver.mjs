@@ -5,6 +5,7 @@
 //   node driver.mjs --subject <name|/abs/dir> --env <environment>
 //                   [--browser </abs/path/to/chrome-headless-shell>]
 //                   [--workerd </abs/path/to/workerd>]
+//                   [--packages </abs/dir/of/package/archives>]
 //
 // Environments: node, deno, bun, browser-strict-csp, browser-csp-wasm,
 // edge-isolate. The browser environments need --browser and edge-isolate needs
@@ -70,6 +71,7 @@ function parseArgs(argv) {
 		env: null,
 		browser: null,
 		workerd: null,
+		packages: null,
 		handshake: false,
 	};
 	for (let i = 0; i < argv.length; i++) {
@@ -80,7 +82,8 @@ function parseArgs(argv) {
 			arg === "--subject" ||
 			arg === "--env" ||
 			arg === "--browser" ||
-			arg === "--workerd"
+			arg === "--workerd" ||
+			arg === "--packages"
 		) {
 			if (i + 1 >= argv.length) {
 				throw new BridgeError(`${arg} needs a value`, 2);
@@ -94,7 +97,7 @@ function parseArgs(argv) {
 	}
 	if (!opts.subject || !opts.env) {
 		throw new BridgeError(
-			"usage: driver.mjs --subject <name|/abs/dir> --env <environment> [--browser <path>] [--workerd <path>]",
+			"usage: driver.mjs --subject <name|/abs/dir> --env <environment> [--browser <path>] [--workerd <path>] [--packages <dir>]",
 			2,
 		);
 	}
@@ -107,7 +110,7 @@ async function main() {
 		browser: opts.browser,
 		workerd: opts.workerd,
 	});
-	const subject = loadSubject(opts.subject);
+	const subject = loadSubject(opts.subject, { packages: opts.packages });
 	if (opts.handshake) {
 		const result = await handshake(subject, host);
 		writeRecord("js-host-facts: ", result.facts, FACTS_LITERAL_KEYS);

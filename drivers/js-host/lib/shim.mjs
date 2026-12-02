@@ -18,7 +18,7 @@
 //   prototype methods a subject could replace;
 // - output bytes are checked and copied with captured typed-array
 //   intrinsics.
-import { loadEntry, mode, operation } from "./case.mjs";
+import { loadEntry, mode, operation, profile } from "./case.mjs";
 import { inputBase64 } from "./input.mjs";
 import { readControl, writeAscii } from "./transport.mjs";
 
@@ -162,7 +162,13 @@ function escapeCut(s) {
 }
 
 const input = base64Decode(inputBase64);
-const functionName = operation === "project_jcs" ? "projectJcs" : null;
+// The operations a subject may export, by protocol name.
+const functionName =
+	operation === "project_jcs"
+		? "projectJcs"
+		: operation === "project_ijson"
+			? "projectIjson"
+			: null;
 
 let subject = null;
 try {
@@ -207,7 +213,9 @@ if (subject !== null) {
 			let result;
 			let threw = null;
 			try {
-				result = await fn(input);
+				// The request profile ("" for none); subject.json lists the
+				// profiles the subject accepts.
+				result = await fn(input, { profile });
 			} catch (err) {
 				threw = err;
 			}

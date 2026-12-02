@@ -445,6 +445,55 @@ async function runFake(t, delayMs, deadlineMs) {
 	return runWorkerd(host, work, "index.mjs", "n", deadlineMs, 1024);
 }
 
+// refusingSocketWorkerd is a stand-in for workerd whose socket file exists
+// before anything listens on it, as when workerd has bound the socket but not
+// yet called listen: a child listens and is killed, leaving the socket file,
+// and only after refuseMs does the fake replace it and answer.
+function refusingSocketWorkerd(t, refuseMs) {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "js-host-fakewd-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+	const fake = path.join(dir, "workerd");
+	fs.writeFileSync(
+		fake,
+		`#!${process.execPath}
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+const config = fs.readFileSync(process.argv[3], "utf8");
+const socketPath = /address = "unix:([^"]+)"/.exec(config)[1];
+spawnSync(${JSON.stringify(process.execPath)}, ["-e", 'require("node:net").createServer().listen(process.argv[1], () => process.kill(process.pid, "SIGKILL"))', socketPath]);
+if (!fs.existsSync(socketPath)) process.exit(9);
+setTimeout(() => {
+	fs.unlinkSync(socketPath);
+	http.createServer((req, res) => res.end("answered")).listen(socketPath);
+}, ${refuseMs});
+`,
+	);
+	fs.chmodSync(fake, 0o755);
+	return fake;
+}
+
+test("edge-isolate: a socket that refuses connections at first is retried", async (t) => {
+	const work = fs.mkdtempSync(path.join(os.tmpdir(), "js-host-fakewd-run-"));
+	t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+	fs.mkdirSync(path.join(work, "site"));
+	fs.writeFileSync(
+		path.join(work, "site", "index.mjs"),
+		"export default {};\n",
+	);
+	const host = {
+		env: "edge-isolate",
+		kind: "workerd",
+		binary: refusingSocketWorkerd(t, 400),
+		args: ["serve"],
+		transport: "transport-workerd.mjs",
+	};
+	const observed = await runWorkerd(host, work, "index.mjs", "n", 4000, 1024);
+	assert.equal(observed.timedOut, false);
+	assert.equal(observed.settled, true);
+	assert.equal(observed.httpStatus, 200);
+});
+
 test("edge-isolate: a response that completes before the deadline settles the run", async (t) => {
 	const observed = await runFake(t, 100, 3000);
 	assert.equal(observed.timedOut, false);

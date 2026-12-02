@@ -1,0 +1,70 @@
+{
+  "id": "canonprims-ts",
+  "version": "0.1.5+native.4dba731",
+  "entry": "entry.mjs",
+  "formats": [
+    "json"
+  ],
+  "operations": [
+    "project_jcs"
+  ],
+  "profiles": [
+    "canonprims-jcs",
+    "canonprims-jcs-bytes2",
+    "canonprims-jcs-bytes4",
+    "canonprims-jcs-depth0",
+    "canonprims-jcs-depth1",
+    "canonprims-jcs-members0",
+    "canonprims-jcs-members2",
+    "canonprims-jcs-string3"
+  ],
+  "package": {
+    "file": "canonprims-ts-0.1.5-native-4dba731.tgz",
+    "sha256": "eec348d3d3926c6c5205b9707a285fafffde0f72b5494f7ac0a0c29c2e2ed689",
+    "source": {
+      "name": "@3leaps/canonprims",
+      "version": "0.1.5",
+      "repository": "https://github.com/3leaps/canonprims",
+      "commit": "4dba731ab86affa38c3a646bade50fd436fc8d32",
+      "build": "bindings/typescript at the commit: tsc, then npm pack"
+    }
+  },
+  "codes": {
+    "too_large": {
+      "phase": "limit",
+      "kind": "too_large"
+    },
+    "invalid_utf8": {
+      "phase": "input",
+      "kind": "invalid_utf8"
+    },
+    "invalid_json": {
+      "phase": "syntax",
+      "kind": "invalid_json"
+    },
+    "lone_surrogate": {
+      "phase": "value",
+      "kind": "lone_surrogate"
+    },
+    "noncharacter": {
+      "phase": "value",
+      "kind": "noncharacter"
+    },
+    "duplicate_member": {
+      "phase": "structure",
+      "kind": "duplicate_member"
+    },
+    "non_finite_number": {
+      "phase": "value",
+      "kind": "non_finite_number"
+    },
+    "integer_outside_binary64": {
+      "phase": "value",
+      "kind": "integer_outside_binary64"
+    },
+    "too_deep": {
+      "phase": "limit",
+      "kind": "too_deep"
+    }
+  }
+}
