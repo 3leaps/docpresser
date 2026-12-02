@@ -13,8 +13,9 @@ import {
 } from "./package/dist/index.js";
 
 const ID = "canonprims-ts";
-// The source commit the archive was built from.
-const BUILD = "native.4dba731";
+// The source the archive was built from: the head of canonprims pull request
+// 26 (6e08850), before release.
+const BUILD = "pr26.6e08850";
 
 // Request profile -> limit overrides. "" (no profile) and canonprims-jcs use
 // the canonprims defaults; the others override one limit each.

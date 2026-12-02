@@ -256,13 +256,21 @@ export function loadSubject(arg, options = {}) {
 			2,
 		);
 	}
+	// profiles: the request profiles the subject accepts, either one list
+	// for every operation or a list per declared operation.
 	if (manifest.profiles !== undefined) {
-		if (
-			!Array.isArray(manifest.profiles) ||
-			!manifest.profiles.every((p) => typeof p === "string" && p !== "")
-		) {
+		const isList = (v) =>
+			Array.isArray(v) && v.every((p) => typeof p === "string" && p !== "");
+		const valid = Array.isArray(manifest.profiles)
+			? isList(manifest.profiles)
+			: manifest.profiles !== null &&
+				typeof manifest.profiles === "object" &&
+				Object.entries(manifest.profiles).every(
+					([op, list]) => manifest.operations.includes(op) && isList(list),
+				);
+		if (!valid) {
 			throw new BridgeError(
-				"subject.json: profiles must be an array of non-empty strings",
+				"subject.json: profiles must be a list of non-empty strings, or such a list per declared operation",
 				2,
 			);
 		}
@@ -1823,6 +1831,19 @@ export async function handshake(subject, host, controlSet = {}) {
 	};
 }
 
+// acceptedProfiles returns the request profiles subject.json accepts for an
+// operation.
+function acceptedProfiles(manifest, operation) {
+	const declared = manifest.profiles;
+	if (declared === undefined) {
+		return [];
+	}
+	if (Array.isArray(declared)) {
+		return declared;
+	}
+	return Object.hasOwn(declared, operation) ? declared[operation] : [];
+}
+
 // caseTimeouts returns the coordinator's timeout for the case (max_wall_ms,
 // or its 5-second default) and the bridge's own host deadline, which is
 // shortly before it. On the deadline the bridge kills the host group and then
@@ -1865,7 +1886,10 @@ export async function runCase(subject, host, request) {
 	// A request profile must be one subject.json declares; without one the
 	// subject uses its own defaults.
 	const profile = typeof request.profile === "string" ? request.profile : "";
-	if (profile !== "" && !(subject.manifest.profiles ?? []).includes(profile)) {
+	if (
+		profile !== "" &&
+		!acceptedProfiles(subject.manifest, request.operation).includes(profile)
+	) {
 		return {
 			...base,
 			status: "unsupported",
@@ -1979,13 +2003,22 @@ export async function runCase(subject, host, request) {
 	}
 	if (got.ok === true) {
 		const bytes = Buffer.from(got.output_base64, "base64");
+		// The subject's document count when it reports one (load_value over a
+		// stream), else 1; 0 is omitted, as the v0 response omits it.
+		const documents =
+			typeof got.documents === "string" &&
+			/^(0|[1-9][0-9]{0,15})$/.test(got.documents)
+				? Number(got.documents)
+				: 1;
 		const response = {
 			...base,
 			status: "ok",
 			output_sha256: sha256Hex(bytes),
 			output_bytes: bytes.length,
-			document_count: 1,
 		};
+		if (documents > 0) {
+			response.document_count = documents;
+		}
 		// canonical_value only for small outputs that are valid UTF-8; the
 		// digest and length are reported either way.
 		if (bytes.length <= 4096) {

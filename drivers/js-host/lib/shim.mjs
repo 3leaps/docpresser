@@ -168,7 +168,9 @@ const functionName =
 		? "projectJcs"
 		: operation === "project_ijson"
 			? "projectIjson"
-			: null;
+			: operation === "load_value"
+				? "loadValue"
+				: null;
 
 let subject = null;
 try {
@@ -240,7 +242,31 @@ if (subject !== null) {
 				}
 				const code = ok === false ? readString(result, "code") : null;
 				const limit = ok === false ? readString(result, "limit") : null;
+				// An optional document count: a non-negative safe integer.
+				let documents = null;
 				if (bytes !== null) {
+					try {
+						const n = result.documents;
+						if (
+							typeof n === "number" &&
+							n >= 0 &&
+							n <= 0x1fffffffffffff &&
+							n % 1 === 0
+						) {
+							documents = `${n}`;
+						}
+					} catch {
+						documents = null;
+					}
+				}
+				if (bytes !== null && documents !== null) {
+					emit([
+						["phase", "run"],
+						["ok", true],
+						["output_base64", base64Encode(bytes, typedArrayLength(bytes))],
+						["documents", documents],
+					]);
+				} else if (bytes !== null) {
 					emit([
 						["phase", "run"],
 						["ok", true],

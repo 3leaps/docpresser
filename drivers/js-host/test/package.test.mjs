@@ -164,10 +164,30 @@ export function describe() { return { id: "pkg-subject", version: "1.0.0" }; }
 export function projectJcs(input, options) {
 	const profile = options?.profile ?? "";
 	if (profile === "limit") return { ok: false, code: "too_deep", limit: "max_depth" };
+	const bytes = new TextEncoder().encode("1");
+	if (profile === "docs0") return { ok: true, bytes, documents: 0 };
+	if (profile === "docs3") return { ok: true, bytes, documents: 3 };
+	if (profile === "docs-neg") return { ok: true, bytes, documents: -1 };
+	if (profile === "docs-frac") return { ok: true, bytes, documents: 1.5 };
+	if (profile === "docs-str") return { ok: true, bytes, documents: "2" };
+	if (profile === "docs-big") return { ok: true, bytes, documents: 2 ** 60 };
+	if (profile === "docs-getter") return { ok: true, bytes, get documents() { throw new Error("no"); } };
 	return { ok: true, bytes: new TextEncoder().encode(JSON.stringify(greeting + "|" + profile)) };
 }
 export function projectIjson() { return { ok: true, bytes: new TextEncoder().encode("{}") }; }
 `;
+
+const PROFILES = [
+	"p1",
+	"limit",
+	"docs0",
+	"docs3",
+	"docs-neg",
+	"docs-frac",
+	"docs-str",
+	"docs-big",
+	"docs-getter",
+];
 
 // packageSubject writes a subject adapter naming an archive, and the archive
 // in its own packages directory. It returns both directories.
@@ -187,7 +207,7 @@ function packageSubject(t, archive, manifest = {}) {
 			entry: "entry.mjs",
 			formats: ["json"],
 			operations: ["project_jcs", "project_ijson"],
-			profiles: ["p1", "limit"],
+			profiles: PROFILES,
 			package: {
 				file: "tiny-1.0.0.tgz",
 				sha256: sha256(archive),
@@ -222,7 +242,7 @@ test("a package subject loads from its archive and answers by relative import", 
 		name: "tiny",
 		version: "1.0.0",
 	});
-	assert.deepEqual(facts.subject.profiles.value, ["p1", "limit"]);
+	assert.deepEqual(facts.subject.profiles.value, PROFILES);
 
 	const r = drive(
 		["--subject", dir, "--env", "node", "--packages", packages],
@@ -248,6 +268,66 @@ test("an undeclared request profile is unsupported; no profile reaches the subje
 		JSON.parse(none.stdout).canonical_value,
 		'"hello from the package|"',
 	);
+});
+
+test("a subject's document count is reported when it is a valid count", (t) => {
+	const { dir, packages } = packageSubject(t, goodArchive());
+	const args = ["--subject", dir, "--env", "node", "--packages", packages];
+	for (const [profile, expected] of [
+		["docs3", 3],
+		["docs0", undefined],
+		["docs-neg", 1],
+		["docs-frac", 1],
+		["docs-str", 1],
+		["docs-big", 1],
+		["docs-getter", 1],
+	]) {
+		const r = drive(args, request("1", { profile }));
+		assert.equal(r.code, 0, r.stderr);
+		const response = JSON.parse(r.stdout);
+		assert.equal(response.status, "ok", profile);
+		assert.equal(response.document_count, expected, profile);
+		assert.equal("document_count" in response, expected !== undefined, profile);
+	}
+});
+
+test("profiles listed per operation gate each operation separately", (t) => {
+	const { dir, packages } = packageSubject(t, goodArchive(), {
+		profiles: { project_jcs: ["p1"] },
+	});
+	const args = ["--subject", dir, "--env", "node", "--packages", packages];
+	const jcs = drive(args, request("1", { profile: "p1" }));
+	assert.equal(jcs.code, 0, jcs.stderr);
+	assert.equal(JSON.parse(jcs.stdout).status, "ok");
+	const ijson = drive(
+		args,
+		request("1", { profile: "p1", operation: "project_ijson" }),
+	);
+	assert.equal(ijson.code, 0, ijson.stderr);
+	assert.equal(JSON.parse(ijson.stdout).error_code, "unsupported_profile");
+	for (const profiles of [
+		{ load_value: ["p1"] },
+		{ project_jcs: "p1" },
+		{ project_jcs: [""] },
+		null,
+		"p1",
+		[1],
+	]) {
+		const manifest = JSON.parse(
+			fs.readFileSync(path.join(dir, "subject.json")),
+		);
+		fs.writeFileSync(
+			path.join(dir, "subject.json"),
+			JSON.stringify({ ...manifest, profiles }),
+		);
+		assert.throws(
+			() => loadSubject(dir, { packages }),
+			(err) =>
+				err instanceof BridgeError &&
+				/^subject\.json: profiles/.test(err.message),
+			JSON.stringify(profiles),
+		);
+	}
 });
 
 test("a limit-phase code is answered as refused_bounded", (t) => {
@@ -543,7 +623,7 @@ test("canonprims-ts loads from its archive and answers", {
 	assert.equal(hs.code, 0, hs.stderr);
 	const facts = record(hs.stderr, "js-host-facts: ");
 	assert.equal(facts.load.outcome, "loaded");
-	assert.equal(JSON.parse(hs.stdout).subject_version, "0.1.5+native.4dba731");
+	assert.equal(JSON.parse(hs.stdout).subject_version, "0.1.5+pr26.6e08850");
 	for (const c of CANONPRIMS_CASES) {
 		const r = drive(base, request(c.input, { profile: c.profile }));
 		assert.equal(r.code, 0, r.stderr);
@@ -585,6 +665,28 @@ const YAML_CASES = [
 		code: "type",
 		phase: "resolution",
 	},
+	// The I-JSON projection's three type details, and the refusals that take
+	// precedence over them.
+	{ input: "a: \ufdd0\n", status: "error", code: "type", phase: "resolution" },
+	{ input: "\ufdd0: 1\n", status: "error", code: "type", phase: "resolution" },
+	{
+		input: 'a: "\\ufffe"\n',
+		status: "error",
+		code: "type",
+		phase: "resolution",
+	},
+	{
+		input: "!foo [a]: 1\n",
+		status: "error",
+		code: "unknown_tag",
+		phase: "resolution",
+	},
+	{
+		input: "--- 1\n--- 2\n",
+		status: "error",
+		code: "multiple_documents",
+		phase: "structure",
+	},
 	{
 		input: "x: 1\n",
 		profile: "yaml-core",
@@ -607,6 +709,73 @@ const YAML_CASES = [
 		code: "limit_exceeded",
 		phase: "input",
 	},
+	// load_value: the native driver's answer, compact JSON with sorted keys
+	// and Go's string escapes.
+	{
+		operation: "load_value",
+		input: "",
+		status: "ok",
+		value: '[{"t":"null"}]',
+		documents: 1,
+	},
+	{
+		operation: "load_value",
+		input: "",
+		profile: "yamlprims-core-stream",
+		status: "ok",
+		value: "[]",
+		documents: undefined,
+	},
+	{
+		operation: "load_value",
+		input: "--- 1\n--- 2\n",
+		profile: "yaml-core",
+		status: "ok",
+		value: '[{"t":"int","v":"1"},{"t":"int","v":"2"}]',
+		documents: 2,
+	},
+	{
+		operation: "load_value",
+		input: "--- 1\n--- 2\n",
+		profile: "yamlprims-core",
+		status: "error",
+		code: "multiple_documents",
+		phase: "structure",
+	},
+	{
+		operation: "load_value",
+		input:
+			's: "\\u2028\\x07\\t\u00e9<"\nf: -0.0\nn: .nan\ni: 18446744073709551616\nb: false\nz: ~\nq: [1]\nt: !foo x\n',
+		status: "ok",
+		value:
+			'[{"entries":[' +
+			'[{"t":"str","v":"s"},{"t":"str","v":"\\u2028\\u0007\\t\u00e9<"}],' +
+			'[{"t":"str","v":"f"},{"bits":"8000000000000000","t":"float"}],' +
+			'[{"t":"str","v":"n"},{"bits":"7ff8000000000000","t":"float"}],' +
+			'[{"t":"str","v":"i"},{"t":"int","v":"18446744073709551616"}],' +
+			'[{"t":"str","v":"b"},{"t":"bool","v":false}],' +
+			'[{"t":"str","v":"z"},{"t":"null"}],' +
+			'[{"t":"str","v":"q"},{"items":[{"t":"int","v":"1"}],"t":"seq"}],' +
+			'[{"t":"str","v":"t"},{"inner":{"t":"str","v":"x"},"t":"tagged","tag":"!foo"}]' +
+			'],"t":"map"}]',
+		documents: 1,
+	},
+	{
+		operation: "load_value",
+		input: "<<: {a: 1}\n",
+		profile: "yaml-core",
+		status: "ok",
+		value:
+			'[{"entries":[[{"t":"str","v":"<<"},{"entries":[[{"t":"str","v":"a"},{"t":"int","v":"1"}]],"t":"map"}]],"t":"map"}]',
+		documents: 1,
+	},
+	{
+		operation: "load_value",
+		input: "<<: {a: 1}\n",
+		status: "error",
+		code: "merge_rejected",
+		phase: "structure",
+	},
 ];
 
 test("yamlprims-ts loads from its archive and answers", {
@@ -628,7 +797,7 @@ test("yamlprims-ts loads from its archive and answers", {
 			base,
 			request(c.input, {
 				format: "yaml",
-				operation: "project_ijson",
+				operation: c.operation ?? "project_ijson",
 				...(c.profile ? { profile: c.profile } : {}),
 			}),
 		);
@@ -637,6 +806,9 @@ test("yamlprims-ts loads from its archive and answers", {
 		assert.equal(response.status, c.status, c.input);
 		if (c.value !== undefined) {
 			assert.equal(response.canonical_value, c.value);
+			if ("documents" in c) {
+				assert.equal(response.document_count, c.documents, c.input);
+			}
 		} else {
 			assert.equal(response.error_code, c.code, c.input);
 			if (c.phase) {

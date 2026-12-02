@@ -6,12 +6,24 @@
     "yaml"
   ],
   "operations": [
+    "load_value",
     "project_ijson"
   ],
-  "profiles": [
-    "yamlprims-core-merge-apply",
-    "yamlprims-core-limits"
-  ],
+  "profiles": {
+    "load_value": [
+      "yamlprims-core",
+      "yaml-core",
+      "yamlprims-core-stream",
+      "yamlprims-core-merge-apply",
+      "yamlprims-core-merge-as-key",
+      "yamlprims-core-limits"
+    ],
+    "project_ijson": [
+      "yamlprims-core",
+      "yamlprims-core-merge-apply",
+      "yamlprims-core-limits"
+    ]
+  },
   "package": {
     "file": "yamlprims-0.3.1.tgz",
     "sha256": "a15348b5c403ccf6f171cd404bdc38bc161a305fdace27b586f53a6291e14971",
@@ -100,6 +112,14 @@
       "kind": "type"
     },
     "type.non_string_key": {
+      "phase": "value",
+      "kind": "type"
+    },
+    "type.noncharacter": {
+      "phase": "value",
+      "kind": "type"
+    },
+    "type": {
       "phase": "value",
       "kind": "type"
     }

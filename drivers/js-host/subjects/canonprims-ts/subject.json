@@ -1,6 +1,6 @@
 {
   "id": "canonprims-ts",
-  "version": "0.1.5+native.4dba731",
+  "version": "0.1.5+pr26.6e08850",
   "entry": "entry.mjs",
   "formats": [
     "json"
@@ -19,13 +19,15 @@
     "canonprims-jcs-string3"
   ],
   "package": {
-    "file": "canonprims-ts-0.1.5-native-4dba731.tgz",
-    "sha256": "eec348d3d3926c6c5205b9707a285fafffde0f72b5494f7ac0a0c29c2e2ed689",
+    "file": "canonprims-ts-0.1.5-pr26-6e08850.tgz",
+    "sha256": "dbee477515543e8b7f41375ec0aba9026c0a9563a6c6727dc639dc59703afd21",
     "source": {
       "name": "@3leaps/canonprims",
       "version": "0.1.5",
       "repository": "https://github.com/3leaps/canonprims",
-      "commit": "4dba731ab86affa38c3a646bade50fd436fc8d32",
+      "pull_request": "https://github.com/3leaps/canonprims/pull/26",
+      "commit": "6e08850aff4d582a884bba839700f0cafd19f5d4",
+      "status": "pre-release: the head of canonprims PR #26",
       "build": "bindings/typescript at the commit: tsc, then npm pack"
     }
   },

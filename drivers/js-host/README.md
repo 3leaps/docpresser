@@ -159,15 +159,20 @@ A subject directory holds:
   `codes`, which maps each refusal code the subject returns to a refusal
   class `{phase, kind}`. `checks` lists the classes the subject actually
   detects. `profiles`, when present, lists the request profiles the subject
-  accepts; `package`, when present, names a package archive (below).
+  accepts, either as one list for every operation or as an object with a
+  list per operation; `package`, when present, names a package archive
+  (below).
 - the entry module named by `entry`: a pure ES module with no `node:` imports
   and no filesystem or network access. It exports `describe()`, returning
   `{ id, version }`, and one function per operation (`projectJcs` for
-  `project_jcs`, `projectIjson` for `project_ijson`), called as
+  `project_jcs`, `projectIjson` for `project_ijson`, `loadValue` for
+  `load_value`), called as
   `fn(bytes, { profile })`. An operation returns
-  `{ ok: true, bytes: Uint8Array }` or `{ ok: false, code, limit? }`.
+  `{ ok: true, bytes: Uint8Array, documents? }` or
+  `{ ok: false, code, limit? }`. `documents`, a non-negative integer, is the
+  response's `document_count` (omitted when 0); without it the count is 1.
 
-A request whose `profile` is not in the subject's `profiles` is answered
+A request whose `profile` is not in the subject's `profiles` for its operation is answered
 `unsupported` with `error_code` `unsupported_profile`, without starting the
 host. A request without a profile reaches the subject with `profile: ""`,
 and the subject uses its own defaults.
@@ -212,14 +217,28 @@ as the bridge computed it, its file count and the declared `source`.
   a conformance target; its entry module lists what it does and does not
   check.
 - `subjects/canonprims-ts/` runs the canonprims TypeScript package built
-  without WebAssembly, from source commit `4dba731` (`project_jcs`). Request
-  profiles map to canonprims limits; refusal codes pass through.
-- `subjects/yamlprims-ts/` runs `@3leaps/yamlprims` 0.3.1 from npm
-  (`project_ijson` over YAML). The package compiles WebAssembly when it is
-  imported, so environments that refuse WebAssembly compilation refuse or
-  fail its load. Its output is I-JSON in source member order, not the
-  RFC 8785 member sort, so it does not offer `project_jcs`. Profiles that
-  keep `<<` as a key are not offered: the I-JSON projection refuses them.
+  without WebAssembly (`project_jcs`). The archive is built from the head of
+  [canonprims pull request 26](https://github.com/3leaps/canonprims/pull/26),
+  commit `6e08850`, before release. **Before this subject is published it
+  must be retargeted to the released `@3leaps/canonprims` 0.2.0 from npm:
+  its version and `dist.integrity` in `subject.json`, and the version in
+  `entry.mjs`.** Request profiles map to canonprims limits; refusal codes
+  pass through.
+- `subjects/yamlprims-ts/` runs `@3leaps/yamlprims` 0.3.1 from npm. The
+  package compiles WebAssembly when it is imported, so environments that
+  refuse WebAssembly compilation refuse or fail its load.
+  - `load_value` answers as the native yamlprims driver does: the documents
+    in the docpresser value notation, as compact JSON with sorted keys, and
+    the document count. Stream profiles (`yaml-core`,
+    `yamlprims-core-stream`) read every document; the others read one.
+  - `project_ijson` returns I-JSON in source member order, not the RFC 8785
+    member sort, so the subject does not offer `project_jcs`. Profiles that
+    keep `<<` as a key are not offered for it: the I-JSON projection refuses
+    them.
+  - A `type` refusal from the I-JSON projection is classed by its detail: no
+    document is a structure refusal; a non-string key or a noncharacter is
+    a value refusal; any other detail is answered with the generic code
+    `type` in the value phase.
 
 The package archives are not in the repository.
 
