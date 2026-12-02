@@ -362,6 +362,10 @@ test("archive entries outside package/, links and special files are refused", ()
 		"parent via prefix": tgz(
 			tarEntry("evil.js", { body: "x", prefix: "package/.." }),
 		),
+		"parent prefix": tgz(tarEntry("package/x.js", { body: "x", prefix: ".." })),
+		"prefix outside package/": tgz(
+			tarEntry("package/x.js", { body: "x", prefix: "other" }),
+		),
 		"dot segment": tgz(tarEntry("package/./x.js", { body: "x" })),
 		"empty segment": tgz(tarEntry("package//x.js", { body: "x" })),
 		"absolute path": tgz(tarEntry("/package/x.js", { body: "x" })),
@@ -447,6 +451,19 @@ test("extraction writes a read-only tree, exclusively, inside its directory", (t
 		assert.equal(fs.statSync(full).mode & 0o777, 0o444, f);
 	}
 	assert.deepEqual(fs.readdirSync(dest).sort(), ["dist", "package.json"]);
+	// A long path split into the ustar prefix and name lands where the joined
+	// path says.
+	const split = tgz(
+		tarEntry("deep.js", { body: "d", prefix: "package/dist/a" }),
+	);
+	const splitFile = path.join(root, "split.tgz");
+	fs.writeFileSync(splitFile, split);
+	const splitDest = path.join(root, "split");
+	writePackage(loadPackage(splitFile, sha256(split)).entries, splitDest);
+	assert.equal(
+		fs.readFileSync(path.join(splitDest, "dist/a/deep.js"), "utf8"),
+		"d",
+	);
 	assert.equal(
 		fs.readFileSync(path.join(dest, "dist/lib.js"), "utf8"),
 		LIB_SOURCE,
