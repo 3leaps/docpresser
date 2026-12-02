@@ -930,6 +930,8 @@ export async function runBrowser(
 // run's nonce, and reads the result line from the response body. Once the
 // response has arrived the run is settled and the bridge ends workerd; a
 // settled run is judged on its response, not on how workerd ended afterwards.
+// A response that completes only after the deadline (during the close grace)
+// is late: the run is timed out, never settled.
 // The result has runHost's shape, plus the HTTP status and the configuration's
 // digest.
 export function runWorkerd(
@@ -940,6 +942,7 @@ export function runWorkerd(
 	deadlineMs,
 	maxBodyBytes = 256 * 1024 * 1024,
 ) {
+	maxBodyBytes ??= 256 * 1024 * 1024;
 	const socketPath = path.join(workDir, "w.sock");
 	let config;
 	try {
@@ -1091,7 +1094,9 @@ export function runWorkerd(
 						body += chunk.toString("utf8");
 					});
 					res.on("end", () => {
-						if (!overflow && !finished) {
+						// A response that completes only after the deadline is
+						// late: the run stays timed out and is not settled.
+						if (!overflow && !finished && !timedOut) {
 							settled = true;
 							finish();
 						}
@@ -1128,7 +1133,14 @@ function runIn(host, workDir, script, nonce, deadlineMs, maxStdoutBytes) {
 		);
 	}
 	if (host.kind === "workerd") {
-		return runWorkerd(host, workDir, "index.mjs", nonce, deadlineMs);
+		return runWorkerd(
+			host,
+			workDir,
+			"index.mjs",
+			nonce,
+			deadlineMs,
+			maxStdoutBytes,
+		);
 	}
 	return runHost(host, workDir, script, nonce, deadlineMs, maxStdoutBytes);
 }
@@ -1157,7 +1169,7 @@ export function abnormal(observed) {
 		};
 	}
 	if (observed.incomplete) {
-		return { reason: "the browser ended before the page finished" };
+		return { reason: "the host ended before the run finished" };
 	}
 	if (observed.crashed) {
 		return { reason: "the page crashed" };
@@ -1413,14 +1425,9 @@ function workerdRuntime(host) {
 			detail: { output: String(r.stdout).slice(0, 200), status: r.status },
 		};
 	}
-	return {
-		runtime: {
-			name: "workerd",
-			version: m[1],
-			compatibility_date: host.compatibilityDate,
-			compatibility_flags: host.compatibilityFlags,
-		},
-	};
+	// The compatibility date and flags are the driver's own settings; they are
+	// recorded as declared facts, not as part of what the host reported.
+	return { runtime: { name: "workerd", version: m[1] } };
 }
 
 // browserRuntime reads Browser.getVersion: product "HeadlessChrome/<x.y.z.w>".
@@ -1658,9 +1665,10 @@ export async function handshake(subject, host, controlSet = {}) {
 			detail: { phase: JSON.stringify(got.phase) },
 		};
 	}
-	const runtimeLabel = runtime.compatibility_date
-		? `${runtime.name} ${runtime.version}, compatibility date ${runtime.compatibility_date}`
-		: `${runtime.name} ${runtime.version}`;
+	const runtimeLabel =
+		host.kind === "workerd"
+			? `${runtime.name} ${runtime.version}, compatibility date ${host.compatibilityDate}`
+			: `${runtime.name} ${runtime.version}`;
 	return {
 		ok: true,
 		facts,

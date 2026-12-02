@@ -397,7 +397,7 @@ test("controls are not vacuous: each wrong result fails", async () => {
 	// And through the handshake: a wrong control result refuses it.
 	const hs = await handshake(loadSubject("baseline-jcs"), host, {
 		expectations: {
-			"eval-function": { outcome: "threw", error_class: "EvalError" },
+			"indirect-eval": { outcome: "threw", error_class: "EvalError" },
 		},
 	});
 	assert.equal(hs.ok, false);

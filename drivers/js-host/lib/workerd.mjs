@@ -14,26 +14,30 @@ export const WORKERD_COMPATIBILITY_FLAGS = [];
 
 // The main module of a case or load probe: it hands the run's nonce (sent in
 // the request) to the transport, then imports the shim, and answers with the
-// shim's result line.
+// shim's result line. Everything the response path uses is captured when this
+// module is evaluated, before any subject code loads, so a subject that
+// replaces Response cannot rewrite the answer.
 export const CASE_INDEX = `import { setNonce, takeOutput } from "./transport.mjs";
+const ResponseClass = Response;
 export default {
 	async fetch(request) {
 		setNonce(request.headers.get("x-js-host-nonce") ?? "");
 		await import("./shim.mjs");
-		return new Response(takeOutput());
+		return new ResponseClass(takeOutput());
 	},
 };
 `;
 
 // The main module of a control: the control reports through __jsHost.
 export const CONTROL_INDEX = `let output = "";
+const ResponseClass = Response;
 export default {
 	async fetch() {
 		globalThis.__jsHost = (line) => {
 			output += \`\${line}\\n\`;
 		};
 		await import("./control.mjs");
-		return new Response(output);
+		return new ResponseClass(output);
 	},
 };
 `;

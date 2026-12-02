@@ -245,7 +245,8 @@ environment.
 | ---------------------------------------------- | ------------------ | ------------------ | ------------------ |
 | trivial module (`6 * 7`)                       | runs: `42`         | runs: `42`         | runs: `42`         |
 | `new WebAssembly.Module` (8-byte empty module) | runs: `true`       | runs: `true`       | runs: `true`       |
-| indirect `eval` and `new Function`             | runs: `5`          | runs: `5`          | runs: `5`          |
+| indirect `eval`                                | runs: `2`          | runs: `2`          | runs: `2`          |
+| `new Function`                                 | runs: `3`          | runs: `3`          | runs: `3`          |
 | `import("node:fs")`                            | runs: `"function"` | runs: `"function"` | runs: `"function"` |
 
 In the browser environments a refusal counts only with exactly the expected
@@ -253,22 +254,24 @@ policy violations, as the browser reported them (violated directive,
 violation type, blocked URL), and a control expected to run must cause none.
 A control page with an uncaught exception or a crash fails:
 
-| Control                         | `browser-strict-csp`                                                                                                            | `browser-csp-wasm`         |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| trivial module                  | runs: `42`, no violation                                                                                                        | runs: `42`, no violation   |
-| `new WebAssembly.Module`        | refused: `CompileError`, violation `script-src` / `kWasmEvalViolation`                                                          | runs: `true`, no violation |
-| indirect `eval`, `new Function` | refused: `EvalError`, violation `script-src` / `kEvalViolation`                                                                 | same as strict             |
-| `import("node:fs")`             | fails: `TypeError` "Failed to fetch dynamically imported module", violation `script-src-elem` / `kURLViolation`, blocked `node` | same as strict             |
+| Control                  | `browser-strict-csp`                                                                                                            | `browser-csp-wasm`         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| trivial module           | runs: `42`, no violation                                                                                                        | runs: `42`, no violation   |
+| `new WebAssembly.Module` | refused: `CompileError`, violation `script-src` / `kWasmEvalViolation`                                                          | runs: `true`, no violation |
+| indirect `eval`          | refused: `EvalError`, violation `script-src` / `kEvalViolation`                                                                 | same as strict             |
+| `new Function`           | refused: `EvalError`, violation `script-src` / `kEvalViolation`                                                                 | same as strict             |
+| `import("node:fs")`      | fails: `TypeError` "Failed to fetch dynamically imported module", violation `script-src-elem` / `kURLViolation`, blocked `node` | same as strict             |
 
 In the edge isolate there is no policy report; a refusal counts only with the
 exact error workerd throws:
 
-| Control                         | `edge-isolate`                                                                              |
-| ------------------------------- | ------------------------------------------------------------------------------------------- |
-| trivial module                  | runs: `42`                                                                                  |
-| `new WebAssembly.Module`        | refused: `CompileError` "WebAssembly.Module(): Wasm code generation disallowed by embedder" |
-| indirect `eval`, `new Function` | refused: `EvalError` "Code generation from strings disallowed for this context"             |
-| `import("node:fs")`             | runs: `"function"` (workerd's virtual file system)                                          |
+| Control                  | `edge-isolate`                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------- |
+| trivial module           | runs: `42`                                                                                  |
+| `new WebAssembly.Module` | refused: `CompileError` "WebAssembly.Module(): Wasm code generation disallowed by embedder" |
+| indirect `eval`          | refused: `EvalError` "Code generation from strings disallowed for this context"             |
+| `new Function`           | refused: `EvalError` "Code generation from strings disallowed for this context"             |
+| `import("node:fs")`      | runs: `"function"` (workerd's virtual file system)                                          |
 
 ## Trust model
 

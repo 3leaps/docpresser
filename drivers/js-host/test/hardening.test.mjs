@@ -1148,3 +1148,23 @@ test("paths with phrases stay off stderr", (t) => {
 		fs.realpathSync(path.join(bin, "node")),
 	);
 });
+
+test("eval and new Function are controlled separately", async () => {
+	const host = resolveHost("node");
+	// A runtime refusing only one of them fails that control alone.
+	for (const id of ["indirect-eval", "function-constructor"]) {
+		const result = await runControls(host, {
+			[id]: { outcome: "threw", error_class: "EvalError" },
+		});
+		assert.equal(result.pass, false, id);
+	}
+	const both = await runControls(host, {
+		"indirect-eval": CONTROL_EXPECTATIONS.node["indirect-eval"],
+		"function-constructor": CONTROL_EXPECTATIONS.node["function-constructor"],
+	});
+	assert.equal(both.pass, true);
+	assert.deepEqual(
+		both.results.map((r) => JSON.parse(r.observed).evidence),
+		[2, 3],
+	);
+});

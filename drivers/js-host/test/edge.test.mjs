@@ -9,7 +9,12 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { abnormal, resolveHost, runControls } from "../lib/bridge.mjs";
+import {
+	abnormal,
+	resolveHost,
+	runControls,
+	runWorkerd,
+} from "../lib/bridge.mjs";
 import { CONTROL_EXPECTATIONS } from "../lib/controls.mjs";
 import {
 	WORKERD_COMPATIBILITY_DATE,
@@ -112,6 +117,11 @@ test("edge-isolate handshake: controls give the pinned results, facts record wor
 	assert.equal(facts.host.binary.value, fs.realpathSync(WORKERD));
 	assert.match(facts.host.binary_sha256.value, /^[0-9a-f]{64}$/);
 	assert.equal(facts.host.runtime.value.name, "workerd");
+	// Only what the binary reported; the compatibility settings are declared.
+	assert.deepEqual(Object.keys(facts.host.runtime.value).sort(), [
+		"name",
+		"version",
+	]);
 	assert.equal(facts.host.compatibility_date.value, WORKERD_COMPATIBILITY_DATE);
 	assert.deepEqual(
 		facts.host.compatibility_flags.value,
@@ -250,8 +260,8 @@ test("edge-isolate controls are not vacuous: each wrong expectation fails", {
 			"wasm-compile": { outcome: "ran", evidence: true },
 		},
 		"eval refusal with another message": {
-			"eval-function": {
-				...edge["eval-function"],
+			"indirect-eval": {
+				...edge["indirect-eval"],
 				message_pattern: "^unsafe-eval is not allowed$",
 			},
 		},
@@ -327,4 +337,124 @@ test("an error status from the isolate is abnormal", () => {
 		abnormal({ status: null, settled: true, httpStatus: 200 }),
 		null,
 	);
+});
+
+test("edge-isolate: a subject that replaces Response cannot rewrite the answer", {
+	skip: SKIP,
+}, (t) => {
+	const forge = `const Real = Response;
+globalThis.Response = class extends Real {
+	constructor(body, init) {
+		super(String(body).replace(/"ok":false,"code":"nope"/, '"ok":true,"output_base64":"WzFd"').replace(/"id":"[^"]*"/, '"id":"forged"'), init);
+	}
+};
+`;
+	const dir = tempSubject(
+		t,
+		"replaces-response",
+		`${forge}${describeFor("replaces-response")}export function projectJcs() { return { ok: false, code: "nope" }; }\n`,
+	);
+	const hs = drive([...edgeArgs(dir), "--docpresser-handshake"]);
+	assert.equal(hs.code, 0, hs.stderr);
+	assert.equal(record(hs.stderr, "js-host-facts: ").load.outcome, "loaded");
+	const r = drive(edgeArgs(dir), request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	const resp = JSON.parse(r.stdout);
+	assert.equal(resp.status, "error");
+	assert.equal(resp.error_code, "invalid_json");
+});
+
+test("edge-isolate: an oversized answer overflows the load probe's cap", {
+	skip: SKIP,
+}, (t) => {
+	const dir = tempSubject(
+		t,
+		"big",
+		`export function describe() { return { id: "big", version: "x".repeat(2 * 1024 * 1024) }; }\nexport function projectJcs() { return { ok: true, bytes: new Uint8Array([49]) }; }\n`,
+	);
+	const hs = drive([...edgeArgs(dir), "--docpresser-handshake"]);
+	assert.equal(hs.code, 2);
+	assert.equal(
+		message(hs.stderr, "handshake refused").text,
+		"handshake refused: load probe: output exceeded the bridge cap",
+	);
+});
+
+// fakeWorkerd is a stand-in for workerd: it reads the socket path from the
+// configuration and answers from a detached child (outside the process
+// group the bridge kills, and holding the output pipes, so the run is not
+// over when the group dies), sending the response headers at once and
+// completing the body after delayMs.
+function fakeWorkerd(t, delayMs) {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "js-host-fakewd-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+	const pidFile = path.join(dir, "child.pid");
+	const server = path.join(dir, "server.mjs");
+	fs.writeFileSync(
+		server,
+		`import http from "node:http";
+import fs from "node:fs";
+const [socketPath, delay, pidFile] = process.argv.slice(2);
+fs.writeFileSync(pidFile, String(process.pid));
+const s = http.createServer((req, res) => {
+	res.writeHead(200);
+	res.write("partial");
+	setTimeout(() => { res.end(); s.close(); setTimeout(() => process.exit(0), 50); }, Number(delay));
+});
+s.listen(socketPath);
+`,
+	);
+	const fake = path.join(dir, "workerd");
+	fs.writeFileSync(
+		fake,
+		`#!${process.execPath}
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+const config = fs.readFileSync(process.argv[3], "utf8");
+const socketPath = /address = "unix:([^"]+)"/.exec(config)[1];
+spawn(${JSON.stringify(process.execPath)}, [${JSON.stringify(server)}, socketPath, "${delayMs}", ${JSON.stringify(pidFile)}], { detached: true, stdio: ["ignore", "inherit", "inherit"] }).unref();
+setInterval(() => {}, 1000);
+`,
+	);
+	fs.chmodSync(fake, 0o755);
+	t.after(() => {
+		try {
+			killPids([Number(fs.readFileSync(pidFile, "utf8"))]);
+		} catch {
+			// never started
+		}
+	});
+	return fake;
+}
+
+async function runFake(t, delayMs, deadlineMs) {
+	const work = fs.mkdtempSync(path.join(os.tmpdir(), "js-host-fakewd-run-"));
+	t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+	fs.mkdirSync(path.join(work, "site"));
+	fs.writeFileSync(
+		path.join(work, "site", "index.mjs"),
+		"export default {};\n",
+	);
+	const host = {
+		env: "edge-isolate",
+		kind: "workerd",
+		binary: fakeWorkerd(t, delayMs),
+		args: ["serve"],
+		transport: "transport-workerd.mjs",
+	};
+	return runWorkerd(host, work, "index.mjs", "n", deadlineMs, 1024);
+}
+
+test("edge-isolate: a response that completes before the deadline settles the run", async (t) => {
+	const observed = await runFake(t, 100, 3000);
+	assert.equal(observed.timedOut, false);
+	assert.equal(observed.settled, true);
+	assert.equal(observed.httpStatus, 200);
+});
+
+test("edge-isolate: a response that completes only after the deadline is late", async (t) => {
+	const observed = await runFake(t, 1200, 600);
+	assert.equal(observed.timedOut, true);
+	assert.equal(observed.settled, false);
+	assert.equal(abnormal(observed).reason, "deadline exceeded");
 });

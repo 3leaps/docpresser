@@ -35,11 +35,16 @@ try {
 	fail(e);
 }
 `,
-	"eval-function": `${EMIT}
+	"indirect-eval": `${EMIT}
 try {
-	const a = (0, eval)("1 + 1");
-	const b = new Function("return 3")();
-	emit({ outcome: "ran", evidence: a + b });
+	emit({ outcome: "ran", evidence: (0, eval)("1 + 1") });
+} catch (e) {
+	fail(e);
+}
+`,
+	"function-constructor": `${EMIT}
+try {
+	emit({ outcome: "ran", evidence: new Function("return 3")() });
 } catch (e) {
 	fail(e);
 }
@@ -71,7 +76,8 @@ console.log("JSHOST:__NONCE__:" + JSON.stringify(facts));
 const RAN = {
 	"trivial-module": { outcome: "ran", evidence: 42 },
 	"wasm-compile": { outcome: "ran", evidence: true },
-	"eval-function": { outcome: "ran", evidence: 5 },
+	"indirect-eval": { outcome: "ran", evidence: 2 },
+	"function-constructor": { outcome: "ran", evidence: 3 },
 	"node-fs-import": { outcome: "ran", evidence: "function" },
 };
 
@@ -127,19 +133,22 @@ export const CONTROL_EXPECTATIONS = {
 	"browser-strict-csp": {
 		"trivial-module": RAN["trivial-module"],
 		"wasm-compile": WASM_REFUSED,
-		"eval-function": EVAL_REFUSED,
+		"indirect-eval": EVAL_REFUSED,
+		"function-constructor": EVAL_REFUSED,
 		"node-fs-import": NODE_FS_REFUSED,
 	},
 	"browser-csp-wasm": {
 		"trivial-module": RAN["trivial-module"],
 		"wasm-compile": RAN["wasm-compile"],
-		"eval-function": EVAL_REFUSED,
+		"indirect-eval": EVAL_REFUSED,
+		"function-constructor": EVAL_REFUSED,
 		"node-fs-import": NODE_FS_REFUSED,
 	},
 	"edge-isolate": {
 		"trivial-module": RAN["trivial-module"],
 		"wasm-compile": EDGE_WASM_REFUSED,
-		"eval-function": EDGE_EVAL_REFUSED,
+		"indirect-eval": EDGE_EVAL_REFUSED,
+		"function-constructor": EDGE_EVAL_REFUSED,
 		"node-fs-import": RAN["node-fs-import"],
 	},
 };

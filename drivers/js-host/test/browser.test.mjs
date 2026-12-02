@@ -360,8 +360,8 @@ test("browser controls are not vacuous: each wrong expectation fails", {
 			"wasm-compile": { outcome: "ran", evidence: true },
 		},
 		"eval refusal attributed to wasm-eval": {
-			"eval-function": {
-				...strict["eval-function"],
+			"indirect-eval": {
+				...strict["indirect-eval"],
 				violations: [
 					{
 						directive: "script-src",
@@ -372,7 +372,7 @@ test("browser controls are not vacuous: each wrong expectation fails", {
 			},
 		},
 		"eval refusal without its violation": {
-			"eval-function": { ...strict["eval-function"], violations: [] },
+			"indirect-eval": { ...strict["indirect-eval"], violations: [] },
 		},
 		"trivial module expected to cause a violation": {
 			"trivial-module": {
@@ -593,7 +593,7 @@ test("a browser that exits before the page finishes is a crash, not a timeout", 
 	assert.equal(r.code, 3, r.stderr);
 	assert.equal(
 		message(r.stderr, "host terminated abnormally").text,
-		"host terminated abnormally: the browser ended before the page finished",
+		"host terminated abnormally: the host ended before the run finished",
 	);
 	const hs = drive([
 		"--subject",
@@ -759,7 +759,7 @@ test("an uncaught exception inside a subject's worker makes the case abnormal", 
 test("abnormal() names the most specific reason first", () => {
 	assert.equal(
 		abnormal({ status: null, incomplete: true }).reason,
-		"the browser ended before the page finished",
+		"the host ended before the run finished",
 	);
 	assert.equal(
 		abnormal({
