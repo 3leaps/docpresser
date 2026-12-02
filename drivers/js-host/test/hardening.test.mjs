@@ -128,7 +128,9 @@ test("a host that exits non-zero after an ok result is recorded as a crash, not 
 	const r = drive(["--subject", dir, "--env", "node"], request("[1]"));
 	assert.equal(r.stdout, "");
 	assert.equal(r.code, 3, r.stderr);
-	assert.match(r.stderr, /js-host-host-failure: \{"exit_code":9,"signal":null/);
+	const failure = record(r.stderr, "js-host-host-failure: ");
+	assert.equal(failure.exit_code, 9);
+	assert.equal(failure.signal, null);
 });
 
 test("a host killed by a signal after an ok result is mirrored by signal", (t) => {
@@ -668,10 +670,9 @@ test("host exit codes 137 and 1 are recorded, never mirrored", (t) => {
 		assert.equal(r.stdout, "");
 		assert.equal(r.code, 3, `host exit ${code}: ${r.stderr}`);
 		assert.equal(r.signal, null);
-		assert.match(
-			r.stderr,
-			new RegExp(`js-host-host-failure: \\{"exit_code":${code},"signal":null`),
-		);
+		const failure = record(r.stderr, "js-host-host-failure: ");
+		assert.equal(failure.exit_code, code);
+		assert.equal(failure.signal, null);
 	}
 });
 

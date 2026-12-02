@@ -9,9 +9,10 @@
 //     pattern, when one is given). Used by restricted environments.
 //
 // In the browser environments the expected reason also includes the
-// Content-Security-Policy violations the page observed: a refusal counts only
-// when exactly the expected violations (effective directive and blocked
-// resource) were reported, and a control expected to run must cause none.
+// Content-Security-Policy violations the browser reported: a refusal counts
+// only when exactly the expected violations were reported, and a control
+// expected to run must cause none. A control page with an uncaught exception
+// or a crash fails.
 //
 // Every control must also terminate normally (exit 0, no signal) with exactly
 // one well-formed result line; anything else is a failure.
@@ -74,17 +75,22 @@ const RAN = {
 	"node-fs-import": { outcome: "ran", evidence: "function" },
 };
 
-// Browser refusals, as Chromium reports them: the thrown error class and the
-// securitypolicyviolation event (effective directive, blocked resource).
+// Browser refusals, as Chromium reports them: the thrown error class, and the
+// policy violation the browser itself reports over the DevTools protocol
+// (violated directive, violation type, blocked URL when there is one).
 const EVAL_REFUSED = {
 	outcome: "threw",
 	error_class: "EvalError",
-	violations: [{ directive: "script-src", blocked: "eval" }],
+	violations: [
+		{ directive: "script-src", type: "kEvalViolation", blocked: null },
+	],
 };
 const WASM_REFUSED = {
 	outcome: "threw",
 	error_class: "CompileError",
-	violations: [{ directive: "script-src", blocked: "wasm-eval" }],
+	violations: [
+		{ directive: "script-src", type: "kWasmEvalViolation", blocked: null },
+	],
 };
 // import("node:fs") in a page: the node: URL is not 'self', so the module
 // script request itself is refused, and the import rejects with a TypeError.
@@ -92,7 +98,9 @@ const NODE_FS_REFUSED = {
 	outcome: "threw",
 	error_class: "TypeError",
 	message_pattern: "^Failed to fetch dynamically imported module",
-	violations: [{ directive: "script-src-elem", blocked: "node" }],
+	violations: [
+		{ directive: "script-src-elem", type: "kURLViolation", blocked: "node" },
+	],
 };
 
 // Expected control results per environment. The edge isolate adds its
@@ -116,9 +124,9 @@ export const CONTROL_EXPECTATIONS = {
 };
 
 // violationsMatch requires the observed violations to be exactly the expected
-// ones (any order), each enforced.
+// ones (directive, type and blocked URL; any order), each enforced.
 function violationsMatch(expected, observed) {
-	const key = (v) => `${v.directive}\u0000${v.blocked}`;
+	const key = (v) => JSON.stringify([v.directive, v.type, v.blocked ?? null]);
 	if (observed.some((v) => v.disposition !== "enforce")) {
 		return false;
 	}
@@ -160,6 +168,21 @@ export function evaluateControl(expected, observed) {
 		return {
 			pass: false,
 			reason: `host exited ${observed.status.exit_code}`,
+		};
+	}
+	if (observed.incomplete) {
+		return {
+			pass: false,
+			reason: "the browser ended before the control finished",
+		};
+	}
+	if (observed.crashed) {
+		return { pass: false, reason: "the page crashed" };
+	}
+	if (observed.exceptions > 0) {
+		return {
+			pass: false,
+			reason: `${observed.exceptions} uncaught exception(s) in the page`,
 		};
 	}
 	if (observed.malformed !== 0) {

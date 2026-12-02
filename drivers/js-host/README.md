@@ -54,15 +54,25 @@ handshake's controls run together in one such browser, each page in its own
 browser context; that browser never loads subject code.
 The driver serves the case directory on 127.0.0.1 (an ephemeral port) with
 the environment's exact `Content-Security-Policy` header, and the page
-(`index.html`) loads a first-party script that reports
-`securitypolicyviolation` events, then the shim (or control) as a module. The
-input is a generated ES module; the page makes no other requests (the load
-probe's requests are recorded in the facts line). Result lines and violation
-reports reach the driver through a binding added over the DevTools protocol
-before navigation, never through stdout. The browser runs under the same
-supervisor and process-group model as the other hosts, so its whole process
-tree ends with the run. An uncaught exception in the page or a page crash
-makes the run abnormal, like a host that exits non-zero.
+(`index.html`) loads the shim (or control) as a module. The input is a
+generated ES module; the page makes no other requests (the load probe's
+requests are recorded in the facts line). The result line reaches the driver
+through a binding added over the DevTools protocol before navigation, never
+through stdout. The browser runs under the same supervisor and process-group
+model as the other hosts, so its whole process tree ends with the run. An
+uncaught exception in the page, a page crash, or a browser that exits before
+the page finishes makes the run abnormal, like a host that exits non-zero.
+Only the driver's own deadline makes a run time out.
+
+Policy violations are evidence from the browser itself, not from the page:
+the driver enables the DevTools `Audits` domain and records each
+`ContentSecurityPolicyIssue` the browser reports for the page (violated
+directive, violation type, blocked URL when there is one, and whether it was
+enforced). Page script can neither forge such a report nor hide one, for
+example by stopping the `securitypolicyviolation` event. After the page's
+result, the browser stays open for a short settle window (250 ms) so that
+reports queued behind the result arrive; a report later than that is not
+recorded.
 
 ## Subject adapters
 
@@ -103,17 +113,21 @@ In the browser environments the runtime facts are the browser's
 `Browser.getVersion` reply, taken from the controls' browser (which runs
 only control code), and the facts line also records the
 Content-Security-Policy header. The load outcome is `refused_by_policy`, with
-the violated directive and blocked resource, only when the page reported a
-policy violation while the subject loaded; otherwise a failed load is
-`failed`, with its error class. A case whose subject is refused this way is
-answered `unsupported` with `error_code` `subject_refused_by_policy`.
+the violated directive, violation type and blocked URL, only when the browser
+reported a policy violation while the subject loaded; otherwise a failed load
+is `failed`, with its error class. A case whose subject is refused this way is
+answered `unsupported` with `error_code` `subject_refused_by_policy`. A case
+during which the browser reported any policy violation is not recorded as an
+answer, whatever the subject returned: it is answered `unsupported` with
+`error_code` `policy_violation`, and the violations are written to stderr.
 
 The coordinator rejects unknown handshake fields, so the recorded facts go to
 stderr as one JSON line prefixed `js-host-facts: `: the environment, host
-binary path and sha256, command line, environment keys, runtime name and
-version as reported by the runtime probe, subject identity, entry name and entry
-sha256, the load outcome, the load probe's exit status, and every control
-result with its host's exit status. Each fact carries its provenance
+binary path and sha256, environment keys, runtime name and version as
+reported by the runtime probe, subject identity, entry name and entry sha256,
+the load outcome, the load probe's exit status and policy violations, and
+every control result with its host's exit status. Each of those host records
+includes the exact command line that run started. Each fact carries its provenance
 (`declared`, `bridge-observed` or `host-reported`). `docpresser run` does not
 record stderr; copy the line into the run's packet.
 
@@ -139,7 +153,9 @@ uncaught-error output is routed through the same writer.
 
 A subject that fails to load does not fail the handshake. The load outcome
 and error class are recorded in the facts line, and every case is answered
-`unsupported` with `error_code` `subject_load_failed`.
+`unsupported`: with `error_code` `subject_refused_by_policy` when the browser
+reported a policy violation during the load, and `subject_load_failed`
+otherwise.
 
 ## Controls
 
@@ -159,15 +175,16 @@ environment.
 | `import("node:fs")`                            | runs: `"function"` | runs: `"function"` | runs: `"function"` |
 
 In the browser environments a refusal counts only with exactly the expected
-policy violations (effective directive and blocked resource), and a control
-expected to run must cause none:
+policy violations, as the browser reported them (violated directive,
+violation type, blocked URL), and a control expected to run must cause none.
+A control page with an uncaught exception or a crash fails:
 
-| Control                         | `browser-strict-csp`                                                                                   | `browser-csp-wasm`         |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------- |
-| trivial module                  | runs: `42`, no violation                                                                               | runs: `42`, no violation   |
-| `new WebAssembly.Module`        | refused: `CompileError`, violation `script-src` / `wasm-eval`                                          | runs: `true`, no violation |
-| indirect `eval`, `new Function` | refused: `EvalError`, violation `script-src` / `eval`                                                  | same as strict             |
-| `import("node:fs")`             | fails: `TypeError` "Failed to fetch dynamically imported module", violation `script-src-elem` / `node` | same as strict             |
+| Control                         | `browser-strict-csp`                                                                                                            | `browser-csp-wasm`         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| trivial module                  | runs: `42`, no violation                                                                                                        | runs: `42`, no violation   |
+| `new WebAssembly.Module`        | refused: `CompileError`, violation `script-src` / `kWasmEvalViolation`                                                          | runs: `true`, no violation |
+| indirect `eval`, `new Function` | refused: `EvalError`, violation `script-src` / `kEvalViolation`                                                                 | same as strict             |
+| `import("node:fs")`             | fails: `TypeError` "Failed to fetch dynamically imported module", violation `script-src-elem` / `kURLViolation`, blocked `node` | same as strict             |
 
 ## Trust model
 

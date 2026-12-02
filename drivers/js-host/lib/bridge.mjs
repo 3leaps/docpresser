@@ -17,6 +17,7 @@ import {
 	BROWSER_FLAGS,
 	CSP_HEADERS,
 	Cdp,
+	cspViolation,
 	startSiteServer,
 	writePage,
 } from "./browser.mjs";
@@ -393,6 +394,7 @@ export function runHost(
 				timedOut,
 				overflow,
 				spawnError: spawnError || status?.spawn_error || null,
+				argv: [host.binary, ...host.args, script],
 				pid: pgid,
 				results,
 				malformed,
@@ -486,6 +488,12 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 			let graceTimer = null;
 			let protocolError = null;
 			let browserVersion = null;
+			const argv = [
+				host.binary,
+				...host.args,
+				`--user-data-dir=${profileDir}`,
+				"about:blank",
+			];
 			const state = pages.map((page) => ({
 				page,
 				sessionId: null,
@@ -526,8 +534,12 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 						const prefix = s.page.path ? `/${s.page.path}/` : "/";
 						return {
 							status,
-							// A page that never finished counts as timed out.
-							timedOut: timedOut || !s.done,
+							// Only the deadline sets timedOut. A page that never
+							// finished otherwise (the browser exited or the
+							// protocol failed first) is incomplete.
+							timedOut,
+							incomplete: !s.done,
+							argv,
 							overflow: false,
 							spawnError: status?.spawn_error || null,
 							pid: pgid,
@@ -572,7 +584,7 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 			supervisor.stdin.write(
 				`${JSON.stringify({
 					binary: host.binary,
-					args: [...host.args, `--user-data-dir=${profileDir}`, "about:blank"],
+					args: argv.slice(1),
 					cwd: workDir,
 					env: hostEnv(host.env, workDir),
 					relay: true,
@@ -589,7 +601,6 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 					return;
 				}
 				const resultPrefix = `JSHOST:${s.page.nonce}:`;
-				const violationPrefix = `JSHOSTV:${s.page.nonce}:`;
 				if (event.method === "Runtime.bindingCalled") {
 					const payload = String(event.params?.payload ?? "");
 					if (payload.startsWith(resultPrefix)) {
@@ -599,14 +610,12 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 							s.malformed++;
 						}
 						s.reported?.();
-					} else if (payload.startsWith(violationPrefix)) {
-						try {
-							s.violations.push(
-								JSON.parse(payload.slice(violationPrefix.length)),
-							);
-						} catch {
-							s.malformed++;
-						}
+					}
+				} else if (event.method === "Audits.issueAdded") {
+					// Policy violations as the browser itself reports them.
+					const violation = cspViolation(event.params?.issue);
+					if (violation !== null) {
+						s.violations.push(violation);
 					}
 				} else if (event.method === "Runtime.exceptionThrown") {
 					s.exceptions++;
@@ -637,6 +646,7 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 					await cdp.send("Runtime.addBinding", { name: "__jsHost" }, sessionId);
 					await cdp.send("Runtime.enable", {}, sessionId);
 					await cdp.send("Inspector.enable", {}, sessionId);
+					await cdp.send("Audits.enable", {}, sessionId);
 					const base = s.page.path ? `/${s.page.path}` : "";
 					await cdp.send(
 						"Page.navigate",
@@ -711,6 +721,9 @@ export function abnormal(observed) {
 			detail: { exit_code: observed.status.exit_code },
 		};
 	}
+	if (observed.incomplete) {
+		return { reason: "the browser ended before the page finished" };
+	}
 	if (observed.crashed) {
 		return { reason: "the page crashed" };
 	}
@@ -772,6 +785,8 @@ function prepareCase(workDir, subject, host, mode, operation, input) {
 
 function hostStatusFact(observed) {
 	return {
+		// The command this run actually started.
+		argv: observed.argv || [],
 		exit_code: observed.status ? observed.status.exit_code : null,
 		signal: observed.status ? observed.status.signal : null,
 		timed_out: observed.timedOut,
@@ -994,10 +1009,6 @@ export async function handshake(subject, host, controlSet = {}) {
 				value: sha256Hex(fs.readFileSync(host.binary)),
 				provenance: "bridge-observed",
 			},
-			command: {
-				value: [host.binary, ...host.args, "<script>"],
-				provenance: "declared",
-			},
 			env_keys: {
 				value: Object.keys(hostEnv(host.env, "/case")).sort(),
 				provenance: "declared",
@@ -1115,6 +1126,7 @@ export async function handshake(subject, host, controlSet = {}) {
 			? {
 					outcome: "refused_by_policy",
 					directive: violation.directive,
+					violation_type: violation.type,
 					blocked: violation.blocked,
 					error_class: got.error_class || "unknown",
 					message: got.message || "",
@@ -1254,6 +1266,7 @@ export async function runCase(subject, host, request) {
 				error_class: got.error_class,
 				message: got.message,
 				directive: violation?.directive,
+				violation_type: violation?.type,
 				blocked: violation?.blocked,
 			},
 		);
@@ -1263,6 +1276,19 @@ export async function runCase(subject, host, request) {
 			error_code: violation
 				? "subject_refused_by_policy"
 				: "subject_load_failed",
+		};
+	}
+	// A case answered while the browser reported a policy violation is not
+	// recorded as an answer: the subject hit the environment's policy, whatever
+	// it returned.
+	if (observed.violations?.length > 0) {
+		writeMessage("js-host: ", "policy violation during the case", {
+			violations: JSON.stringify(observed.violations),
+		});
+		return {
+			...base,
+			status: "unsupported",
+			error_code: "policy_violation",
 		};
 	}
 	if (got.threw) {

@@ -138,8 +138,12 @@ for (const env of ENVS) {
 			);
 			assert.equal(observed[id].result.outcome, expected.outcome, id);
 			assert.deepEqual(
-				observed[id].violations.map((v) => [v.directive, v.blocked]),
-				(expected.violations || []).map((v) => [v.directive, v.blocked]),
+				observed[id].violations.map((v) => [v.directive, v.type, v.blocked]),
+				(expected.violations || []).map((v) => [
+					v.directive,
+					v.type,
+					v.blocked,
+				]),
 				id,
 			);
 		}
@@ -148,7 +152,6 @@ for (const env of ENVS) {
 			"/case.mjs",
 			"/index.html",
 			"/input.mjs",
-			"/listener.js",
 			"/nonce.mjs",
 			"/shim.mjs",
 			"/subject/entry.mjs",
@@ -193,14 +196,14 @@ test("a wasm-compiling subject is refused by policy under strict CSP and runs wi
 	const load = record(hs.stderr, "js-host-facts: ").load;
 	assert.equal(load.outcome, "refused_by_policy");
 	assert.equal(load.directive, "script-src");
-	assert.equal(load.blocked, "wasm-eval");
+	assert.equal(load.violation_type, "kWasmEvalViolation");
 	assert.equal(load.error_class, "CompileError");
 	let r = drive(browserArgs(dir, "browser-strict-csp"), request("[1]"));
 	assert.equal(r.code, 0, r.stderr);
 	assert.equal(JSON.parse(r.stdout).error_code, "subject_refused_by_policy");
 	assert.equal(
-		message(r.stderr, "subject refused by policy").detail.blocked,
-		"wasm-eval",
+		message(r.stderr, "subject refused by policy").detail.violation_type,
+		"kWasmEvalViolation",
 	);
 
 	hs = drive([
@@ -324,7 +327,10 @@ test("the site server sends the exact CSP header and serves only the site", asyn
 				assert.equal(r.status, 404, url);
 				assert.notEqual(r.body, "outside", url);
 			}
-			assert.equal(server.requests.length, 9);
+			const bad = await get(server.port, "/%");
+			assert.equal(bad.status, 400);
+			assert.equal(bad.headers["content-security-policy"], CSP_HEADERS[env]);
+			assert.equal(server.requests.length, 10);
 		} finally {
 			await server.close();
 		}
@@ -351,7 +357,13 @@ test("browser controls are not vacuous: each wrong expectation fails", {
 		"eval refusal attributed to wasm-eval": {
 			"eval-function": {
 				...strict["eval-function"],
-				violations: [{ directive: "script-src", blocked: "wasm-eval" }],
+				violations: [
+					{
+						directive: "script-src",
+						type: "kWasmEvalViolation",
+						blocked: null,
+					},
+				],
 			},
 		},
 		"eval refusal without its violation": {
@@ -360,7 +372,9 @@ test("browser controls are not vacuous: each wrong expectation fails", {
 		"trivial module expected to cause a violation": {
 			"trivial-module": {
 				...strict["trivial-module"],
-				violations: [{ directive: "script-src", blocked: "eval" }],
+				violations: [
+					{ directive: "script-src", type: "kEvalViolation", blocked: null },
+				],
 			},
 		},
 		"node:fs failing with another error class": {
@@ -474,10 +488,155 @@ setTimeout(() => { try { (0, eval)("1"); } catch {} }, 100);
 			late: {
 				outcome: "ran",
 				evidence: 1,
-				violations: [{ directive: "script-src", blocked: "eval" }],
+				violations: [
+					{ directive: "script-src", type: "kEvalViolation", blocked: null },
+				],
 			},
 		},
 		{ late },
 	);
 	assert.equal(result.pass, true, JSON.stringify(result.results));
+});
+
+test("a violation forged through the page is not evidence", {
+	skip: SKIP,
+}, (t) => {
+	// The subject knows the run's nonce (nonce.mjs is beside it), reports a
+	// fake violation through the result binding, and then fails to load.
+	const dir = tempSubject(
+		t,
+		"forger",
+		`import { nonce } from "../nonce.mjs";
+globalThis.__jsHost("JSHOSTV:" + nonce + ":" + JSON.stringify({ directive: "script-src", blocked: "wasm-eval", disposition: "enforce" }));
+${describeFor("forger")}throw new TypeError("not a policy refusal");
+`,
+	);
+	const hs = drive([
+		...browserArgs(dir, "browser-strict-csp"),
+		"--docpresser-handshake",
+	]);
+	assert.equal(hs.code, 0, hs.stderr);
+	assert.equal(record(hs.stderr, "js-host-facts: ").load.outcome, "failed");
+	const r = drive(browserArgs(dir, "browser-strict-csp"), request("[1]"));
+	assert.equal(JSON.parse(r.stdout).error_code, "subject_load_failed");
+});
+
+test("a suppressed violation event still yields the browser's evidence", {
+	skip: SKIP,
+}, (t) => {
+	const dir = tempSubject(
+		t,
+		"suppressor",
+		`for (const target of [window, document]) {
+	target.addEventListener("securitypolicyviolation", (e) => e.stopImmediatePropagation(), true);
+}
+const wasm = new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+${describeFor("suppressor")}export function projectJcs() { return { ok: true, bytes: new Uint8Array([49]) }; }
+`,
+	);
+	const hs = drive([
+		...browserArgs(dir, "browser-strict-csp"),
+		"--docpresser-handshake",
+	]);
+	assert.equal(hs.code, 0, hs.stderr);
+	const load = record(hs.stderr, "js-host-facts: ").load;
+	assert.equal(load.outcome, "refused_by_policy");
+	assert.equal(load.violation_type, "kWasmEvalViolation");
+	const r = drive(browserArgs(dir, "browser-strict-csp"), request("[1]"));
+	assert.equal(JSON.parse(r.stdout).error_code, "subject_refused_by_policy");
+});
+
+test("a case answered after a policy violation is not recorded as an answer", {
+	skip: SKIP,
+}, (t) => {
+	const dir = tempSubject(
+		t,
+		"eval-fallback",
+		`${describeFor("eval-fallback")}export function projectJcs() {
+	try { (0, eval)("1"); } catch {}
+	return { ok: true, bytes: new Uint8Array([49]) };
+}
+`,
+	);
+	const r = drive(browserArgs(dir, "browser-strict-csp"), request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	const resp = JSON.parse(r.stdout);
+	assert.equal(resp.status, "unsupported");
+	assert.equal(resp.error_code, "policy_violation");
+	const violations = JSON.parse(
+		message(r.stderr, "policy violation during the case").detail.violations,
+	);
+	assert.deepEqual(
+		violations.map((v) => [v.directive, v.type]),
+		[["script-src", "kEvalViolation"]],
+	);
+});
+
+test("a browser that exits before the page finishes is a crash, not a timeout", (t) => {
+	const r = drive(
+		[
+			"--subject",
+			"baseline-jcs",
+			"--env",
+			"browser-strict-csp",
+			"--browser",
+			"/bin/echo",
+		],
+		request("[1]"),
+	);
+	assert.equal(r.stdout, "");
+	assert.equal(r.code, 3, r.stderr);
+	assert.equal(
+		message(r.stderr, "host terminated abnormally").text,
+		"host terminated abnormally: the browser ended before the page finished",
+	);
+	const hs = drive([
+		"--subject",
+		"baseline-jcs",
+		"--env",
+		"browser-strict-csp",
+		"--browser",
+		"/bin/echo",
+		"--docpresser-handshake",
+	]);
+	assert.equal(hs.code, 2);
+	const facts = record(hs.stderr, "js-host-facts: ");
+	assert.ok(facts.controls.every((c) => !c.pass && c.host.timed_out === false));
+});
+
+test("a control page with an uncaught exception fails", {
+	skip: SKIP,
+}, async () => {
+	const host = resolveHost("browser-strict-csp", { browser: BROWSER });
+	const throwing = `const out = globalThis.__jsHost;
+out("JSHOST:__NONCE__:" + JSON.stringify({ outcome: "ran", evidence: 1 }));
+setTimeout(() => { throw new Error("late"); }, 0);
+`;
+	const result = await runControls(
+		host,
+		{ throwing: { outcome: "ran", evidence: 1 } },
+		{ throwing },
+	);
+	assert.equal(result.pass, false);
+	assert.match(result.results[0].reason, /uncaught exception/);
+});
+
+test("the facts record the command each browser run started", {
+	skip: SKIP,
+}, () => {
+	const r = drive([
+		...browserArgs("baseline-jcs", "browser-strict-csp"),
+		"--docpresser-handshake",
+	]);
+	assert.equal(r.code, 0, r.stderr);
+	const facts = record(r.stderr, "js-host-facts: ");
+	for (const argv of [
+		facts.load_probe.host.argv,
+		...facts.controls.map((c) => c.host.argv),
+	]) {
+		assert.equal(argv[0], fs.realpathSync(BROWSER));
+		assert.ok(argv.includes("--remote-debugging-pipe"));
+		assert.ok(argv.some((a) => a.startsWith("--user-data-dir=")));
+		assert.equal(argv.at(-1), "about:blank");
+	}
 });

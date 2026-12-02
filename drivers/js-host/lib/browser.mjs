@@ -47,9 +47,16 @@ export function startSiteServer(siteDir, csp) {
 		};
 		let file = null;
 		if (req.method === "GET" || req.method === "HEAD") {
-			const pathname = decodeURIComponent(
-				new URL(req.url, "http://127.0.0.1").pathname,
-			);
+			let pathname;
+			try {
+				pathname = decodeURIComponent(
+					new URL(req.url, "http://127.0.0.1").pathname,
+				);
+			} catch {
+				res.writeHead(400, headers);
+				res.end();
+				return;
+			}
 			const candidate = path.resolve(root, `.${pathname}`);
 			try {
 				if (
@@ -161,28 +168,38 @@ export class Cdp {
 	}
 }
 
-// pageFiles writes the page around a script: index.html loads the violation
-// listener (a classic script) and then the script as a module. Both report
-// through the __jsHost binding, which the bridge adds before navigation; the
-// listener tags its lines JSHOSTV:<nonce>:, results are tagged JSHOST:<nonce>:.
+// writePage writes the page around a script: index.html loads the script as a
+// module, and nonce.mjs holds the run's nonce for the result transport. Result
+// lines reach the bridge through the __jsHost binding, which the bridge adds
+// before navigation. Policy violations are not reported by the page at all:
+// the bridge takes them from the browser's own issue reports (see
+// cspViolation), which page script can neither forge nor suppress.
 export function writePage(siteDir, script, nonce) {
 	fs.writeFileSync(
 		path.join(siteDir, "index.html"),
-		`<!doctype html>\n<meta charset="utf-8">\n<script src="listener.js"></script>\n<script type="module" src="${script}"></script>\n`,
-	);
-	fs.writeFileSync(
-		path.join(siteDir, "listener.js"),
-		`(() => {
-	const report = globalThis.__jsHost;
-	const stringify = JSON.stringify;
-	document.addEventListener("securitypolicyviolation", (e) => {
-		report("JSHOSTV:${nonce}:" + stringify({ directive: e.effectiveDirective, blocked: e.blockedURI, disposition: e.disposition }));
-	});
-})();
-`,
+		`<!doctype html>\n<meta charset="utf-8">\n<script type="module" src="${script}"></script>\n`,
 	);
 	fs.writeFileSync(
 		path.join(siteDir, "nonce.mjs"),
 		`export const nonce = ${JSON.stringify(nonce)};\n`,
 	);
+}
+
+// cspViolation maps a DevTools Audits issue to a policy-violation record, or
+// returns null for other issues. Chromium reports, for example:
+//   wasm compile:  violatedDirective "script-src", type kWasmEvalViolation
+//   eval:          violatedDirective "script-src", type kEvalViolation
+//   node: import:  violatedDirective "script-src-elem", type kURLViolation,
+//                  blockedURL "node"
+export function cspViolation(issue) {
+	if (!issue || issue.code !== "ContentSecurityPolicyIssue") {
+		return null;
+	}
+	const d = issue.details?.contentSecurityPolicyIssueDetails || {};
+	return {
+		directive: String(d.violatedDirective ?? ""),
+		type: String(d.contentSecurityPolicyViolationType ?? ""),
+		blocked: d.blockedURL === undefined ? null : String(d.blockedURL),
+		disposition: d.isReportOnly === false ? "enforce" : "report",
+	};
 }
