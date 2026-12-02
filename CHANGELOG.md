@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `bind-corpus` binds only YAML records from a structcorpus checkout. Records of another format, such as the JSON records a newer corpus holds in its case index and hydrated manifest, are skipped instead of failing the bind. A YAML record whose `schema_version` is not `case/v1`, or a record with no `format`, fails the bind.
 - `make release-prepare-tag-message` drafts a new tag message from the release's dated `CHANGELOG.md` section, copied as written after the changelog passes its release guard. The draft carries a review-marker line that tagging refuses until it is deleted.
 - The release tag is an explicit input: every release target and script requires `DOCPRESSER_RELEASE_TAG` and no longer defaults it from `VERSION`. A generic `RELEASE_TAG`, even an empty one, is refused from the environment or the `make` command line before any other step runs.
 - The unused `package`, `package-sign`, `release-verify-keys` and `verify-release-key` targets and their packaging and key-export scripts are removed. Releases remain source-only signed tags.

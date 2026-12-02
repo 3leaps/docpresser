@@ -21,13 +21,14 @@ import (
 )
 
 type structcorpusRecord struct {
-	ID        string                `json:"id"`
-	Format    string                `json:"format"`
-	Category  string                `json:"category"`
-	Input     structcorpusInput     `json:"input"`
-	Execution structcorpusExecution `json:"execution"`
-	Expect    structcorpusExpect    `json:"expectations"`
-	Review    structcorpusReview    `json:"review"`
+	SchemaVersion string                `json:"schema_version"`
+	ID            string                `json:"id"`
+	Format        string                `json:"format"`
+	Category      string                `json:"category"`
+	Input         structcorpusInput     `json:"input"`
+	Execution     structcorpusExecution `json:"execution"`
+	Expect        structcorpusExpect    `json:"expectations"`
+	Review        structcorpusReview    `json:"review"`
 }
 
 type structcorpusInput struct {
@@ -497,6 +498,13 @@ func appendStructcorpusLines(
 		if err := json.Unmarshal(line, &rec); err != nil {
 			return fmt.Errorf("parse structcorpus line %d: %w", i+1, err)
 		}
+		bind, err := selectStructcorpusRecord(rec)
+		if err != nil {
+			return fmt.Errorf("structcorpus line %d: %w", i+1, err)
+		}
+		if !bind {
+			continue
+		}
 		if !allowedTiers[rec.Execution.Tier] {
 			continue
 		}
@@ -515,6 +523,31 @@ func appendStructcorpusLines(
 		*cases = append(*cases, pc)
 	}
 	return nil
+}
+
+// boundFormat is the one structcorpus format a pack binds. The corpus case
+// index and the hydrated manifest hold every registered format; records of
+// other formats are skipped, never read as YAML.
+const boundFormat = "yaml"
+
+// structcorpusCaseVersion is the record version this binder reads for
+// boundFormat. Any other version of a YAML record fails the bind.
+const structcorpusCaseVersion = "case/v1"
+
+// selectStructcorpusRecord reports whether a record is bound. Records of
+// another format are skipped. A record with no format, or a YAML record of
+// an unknown version, fails the bind.
+func selectStructcorpusRecord(rec structcorpusRecord) (bool, error) {
+	if rec.Format == "" {
+		return false, fmt.Errorf("record %q has no format", rec.ID)
+	}
+	if rec.Format != boundFormat {
+		return false, nil
+	}
+	if rec.SchemaVersion != structcorpusCaseVersion {
+		return false, fmt.Errorf("record %q has schema_version %q; this binder reads %q", rec.ID, rec.SchemaVersion, structcorpusCaseVersion)
+	}
+	return true, nil
 }
 
 func mapStructcorpusCase(rec structcorpusRecord, packRel, boundTier string) (model.PackCase, error) {
