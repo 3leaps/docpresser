@@ -447,8 +447,10 @@ async function runFake(t, delayMs, deadlineMs) {
 
 // refusingSocketWorkerd is a stand-in for workerd whose socket file exists
 // before anything listens on it, as when workerd has bound the socket but not
-// yet called listen: a child listens and is killed, leaving the socket file,
-// and only after refuseMs does the fake replace it and answer.
+// yet called listen. A child listens on a side path and is killed, leaving a
+// socket file nothing listens on; the fake renames it to the socket path, so
+// that path never accepts a connection until, after refuseMs, the fake
+// replaces it and answers.
 function refusingSocketWorkerd(t, refuseMs) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "js-host-fakewd-"));
 	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -459,10 +461,12 @@ function refusingSocketWorkerd(t, refuseMs) {
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 const config = fs.readFileSync(process.argv[3], "utf8");
 const socketPath = /address = "unix:([^"]+)"/.exec(config)[1];
-spawnSync(${JSON.stringify(process.execPath)}, ["-e", 'require("node:net").createServer().listen(process.argv[1], () => process.kill(process.pid, "SIGKILL"))', socketPath]);
-if (!fs.existsSync(socketPath)) process.exit(9);
+const stale = path.join(path.dirname(socketPath), "st.sock");
+spawnSync(${JSON.stringify(process.execPath)}, ["-e", 'require("node:net").createServer().listen(process.argv[1], () => process.kill(process.pid, "SIGKILL"))', stale]);
+fs.renameSync(stale, socketPath);
 setTimeout(() => {
 	fs.unlinkSync(socketPath);
 	http.createServer((req, res) => res.end("answered")).listen(socketPath);
