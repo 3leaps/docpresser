@@ -93,8 +93,18 @@ example by stopping the `securitypolicyviolation` event. After the page's
 result, the browser stays open for a short settle window (250 ms) so that
 reports queued behind the result arrive. A target that starts during the
 window extends it until a full window has passed since that target was
-resumed, within the run's deadline. Nothing that arrives for a page after its
+resumed, within the run's deadline: if the deadline arrives first, the window
+closes there and the page is judged on what was recorded so far. A page that
+has reported is never timed out. Nothing that arrives for a page after its
 settle window (a policy violation, an exception, a crash) is recorded.
+
+What is not observed: the pinned build reports no crash for a dedicated
+worker or a worklet (the `Inspector` domain is not available on those
+targets). A dedicated worker that exhausted its heap produced no exception,
+crash or detach event before the page closed, and its page received no error
+event. A subject whose worker dies that way is answered `ok` if the subject
+itself answers; a page crash, and an uncaught exception in any target, are
+observed.
 
 ## Subject adapters
 

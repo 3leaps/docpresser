@@ -470,9 +470,11 @@ export function runHost(
 // is the run's deadline minus the settle window, so an accepted result always
 // keeps its full window. A target that starts during the window extends it
 // until a full window has passed since it was resumed (within the run's
-// deadline). After a page's window, nothing more is recorded for it. Once a
-// page has reported, no deadline applies to it; only pages that had not
-// reported when their result deadline passed are timed out. When the last page
+// deadline: if the run's deadline arrives first, the window closes there and
+// the page is judged on what was recorded so far). After a page's window,
+// nothing more is recorded for it. A page that has reported is never timed
+// out; only pages that had not reported when their result deadline passed
+// are. When the last page
 // has settled, the bridge ends the browser itself; a settled page is judged on
 // what happened in its own window.
 export async function runBrowser(
@@ -536,6 +538,8 @@ export async function runBrowser(
 				malformed: 0,
 				exceptions: 0,
 				crashed: false,
+				// The page's result (or crash) has arrived.
+				hasResult: false,
 				done: false,
 				timedOut: false,
 				reported: null,
@@ -607,20 +611,27 @@ export async function runBrowser(
 					graceTimer = setTimeout(finish, CLOSE_GRACE_MS);
 				}
 			};
+			// At a deadline, a page that has already reported is never timed out:
+			// its settle window closes there and it is judged on what was
+			// recorded so far. Only pages without a result time out.
 			const timeOutUnfinished = () => {
 				for (const s of state) {
 					if (!s.done) {
-						s.timedOut = true;
+						if (s.hasResult) {
+							s.done = true;
+						} else {
+							s.timedOut = true;
+						}
 					}
 				}
 			};
 			// The run's own deadline guards everything, including a browser that
 			// never answers the protocol.
 			const overall = setTimeout(() => {
+				timeOutUnfinished();
 				if (state.every((s) => s.done)) {
 					finish();
 				} else {
-					timeOutUnfinished();
 					abort();
 				}
 			}, deadlineMs);
@@ -761,6 +772,7 @@ export async function runBrowser(
 						} catch {
 							s.malformed++;
 						}
+						s.hasResult = true;
 						s.reported?.();
 					}
 				} else if (event.method === "Audits.issueAdded") {
@@ -773,6 +785,7 @@ export async function runBrowser(
 					s.exceptions++;
 				} else if (event.method === "Inspector.targetCrashed") {
 					s.crashed = true;
+					s.hasResult = true;
 					s.reported?.();
 				}
 			});
@@ -842,7 +855,11 @@ export async function runBrowser(
 					clearTimeout(resultTimer);
 					if (!inTime) {
 						timeOutUnfinished();
-						abort();
+						if (state.every((x) => x.done)) {
+							finish();
+						} else {
+							abort();
+						}
 						return;
 					}
 					await settle();

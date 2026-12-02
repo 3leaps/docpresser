@@ -937,3 +937,58 @@ test("a control fails on a browser protocol failure", () => {
 		true,
 	);
 });
+
+test("a worker chain that outlasts the deadline still ends as policy_violation, not a timeout", {
+	skip: SKIP,
+}, (t) => {
+	const dir = tempSubject(
+		t,
+		"worker-chain",
+		`${describeFor("worker-chain")}export function projectJcs() {
+	setInterval(() => new Worker(new URL("./evaluates.mjs", import.meta.url), { type: "module" }), 200);
+	return { ok: true, bytes: new Uint8Array([49]) };
+}
+`,
+	);
+	fs.writeFileSync(
+		path.join(dir, "evaluates.mjs"),
+		`try { (0, eval)("1"); } catch {}\n`,
+	);
+	const r = drive(
+		browserArgs(dir, "browser-strict-csp"),
+		request("[1]", { budgets: { max_wall_ms: 3000 } }),
+	);
+	assert.equal(r.code, 0, r.stderr);
+	assert.equal(JSON.parse(r.stdout).error_code, "policy_violation");
+	const violations = JSON.parse(
+		message(r.stderr, "policy violation during the case").detail.violations,
+	);
+	assert.ok(violations.length >= 2, JSON.stringify(violations));
+	assert.ok(violations.every((v) => v.type === "kEvalViolation"));
+});
+
+test("a target resumed just before the deadline closes the window there, not a timeout", {
+	skip: SKIP,
+}, async (t) => {
+	const host = resolveHost("browser-strict-csp", { browser: BROWSER });
+	const deadline = 4000;
+	// Answer 60 ms before the result deadline, then start a worker 100 ms later:
+	// its full window would end after the run's deadline.
+	const target = Date.now() + deadline - 250 - 60;
+	const { work, pages } = pageSite(t, [
+		(nonce) =>
+			`const target = ${target};\nwhile (Date.now() < target) {}\n${report(nonce)}\nsetTimeout(() => new Worker(new URL("./evaluates.mjs", import.meta.url), { type: "module" }), 100);\n`,
+	]);
+	fs.writeFileSync(
+		path.join(work, "site", "evaluates.mjs"),
+		`try { (0, eval)("1"); } catch {}\n`,
+	);
+	const [observed] = await runBrowser(host, work, pages, deadline);
+	assert.equal(observed.timedOut, false);
+	assert.equal(observed.settled, true);
+	assert.equal(abnormal(observed), null);
+	assert.deepEqual(
+		observed.violations.map((v) => v.type),
+		["kEvalViolation"],
+	);
+});
