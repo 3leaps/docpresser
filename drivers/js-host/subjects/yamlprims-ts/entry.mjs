@@ -9,7 +9,9 @@
 //
 // Error kinds pass through as codes. A limit_exceeded error carries the
 // limit it hit; one on max_input_bytes is a separate code, reported in the
-// input phase as the native yamlprims driver does.
+// input phase as the native yamlprims driver does. A type error for an empty
+// stream (no document to project) or a non-string mapping key gets its own
+// code; other type errors are unmapped.
 import { loadIjson, YamlprimsError } from "./package/dist/index.js";
 
 const ID = "yamlprims-ts";
@@ -63,6 +65,13 @@ export function projectIjson(input, options) {
 					: null;
 			if (limit === "max_input_bytes") {
 				return { ok: false, code: "limit_exceeded.max_input_bytes", limit };
+			}
+			// A type error says what the I-JSON projection could not take: an
+			// input with no document, or a mapping key that is not a string.
+			// Any other type error is left unmapped.
+			const found = err.kind === "type" ? err.detail?.found : undefined;
+			if (found === "empty_stream" || found === "non_string_key") {
+				return { ok: false, code: `type.${found}` };
 			}
 			return limit === null
 				? { ok: false, code: err.kind }

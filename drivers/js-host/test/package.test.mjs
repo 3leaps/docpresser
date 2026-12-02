@@ -574,6 +574,18 @@ const YAML_CASES = [
 		value: '{"x":{"k":1},"y":{"k":1}}',
 	},
 	{
+		input: "# only a comment\n",
+		status: "error",
+		code: "type",
+		phase: "structure",
+	},
+	{
+		input: "? [a, b]\n: 1\n",
+		status: "error",
+		code: "type",
+		phase: "resolution",
+	},
+	{
 		input: "x: 1\n",
 		profile: "yaml-core",
 		status: "unsupported",

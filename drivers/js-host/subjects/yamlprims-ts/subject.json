@@ -94,6 +94,14 @@
     "float_out_of_range": {
       "phase": "value",
       "kind": "float_out_of_range"
+    },
+    "type.empty_stream": {
+      "phase": "structure",
+      "kind": "type"
+    },
+    "type.non_string_key": {
+      "phase": "value",
+      "kind": "type"
     }
   }
 }
