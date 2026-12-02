@@ -556,6 +556,9 @@ var envelopeKeys = []string{"format", "schema_version", "id"}
 // shaped against the YAML record type.
 func readRecordEnvelope(line []byte) (recordEnvelope, error) {
 	var env recordEnvelope
+	if !json.Valid(line) {
+		return env, fmt.Errorf("record is not one valid JSON value")
+	}
 	dec := json.NewDecoder(bytes.NewReader(line))
 	tok, err := dec.Token()
 	if err != nil {
@@ -603,7 +606,7 @@ func readRecordEnvelope(line []byte) (recordEnvelope, error) {
 	if _, err := dec.Token(); err != nil {
 		return env, fmt.Errorf("parse record: %w", err)
 	}
-	if dec.More() {
+	if _, err := dec.Token(); err != io.EOF {
 		return env, fmt.Errorf("trailing data after record")
 	}
 	return env, nil

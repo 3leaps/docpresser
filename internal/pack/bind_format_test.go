@@ -117,3 +117,36 @@ func TestBindCorpus_SkipsOtherFormatsWithoutDecodingThem(t *testing.T) {
 		t.Fatalf("CaseCount = %d, want 1", loaded.Pack.CaseCount)
 	}
 }
+
+// A record line must be exactly one JSON object: a stray closing delimiter or
+// any suffix fails the bind instead of letting a corrupt line be skipped.
+func TestBindCorpus_RefusesTrailingDataAfterRecord(t *testing.T) {
+	for name, line := range map[string]string{
+		"extra brace":             `{"format":"json","id":"j1"}}`,
+		"extra bracket":           `{"format":"json","id":"j2"}]`,
+		"extra brace and suffix":  `{"format":"json","id":"j3"}} junk`,
+		"second object":           `{"format":"json","id":"j4"}{"format":"yaml"}`,
+		"extra bracket and value": `{"format":"json","id":"j5"}] 1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := corpusWithExtraRecords(t, []string{line}, nil)
+			_, err := BindCorpus(context.Background(), dir, "smoke", filepath.Join(t.TempDir(), "pack"))
+			if err == nil {
+				t.Fatalf("BindCorpus accepted a corrupt line %q", line)
+			}
+		})
+	}
+}
+
+// readRecordEnvelope alone refuses the same lines, so the guard does not
+// depend on a later decode.
+func TestReadRecordEnvelope_RefusesTrailingData(t *testing.T) {
+	for _, line := range []string{`{"format":"json"}}`, `{"format":"json"}]`, `{"format":"json"}} x`, `{"format":"json"} {}`} {
+		if _, err := readRecordEnvelope([]byte(line)); err == nil {
+			t.Fatalf("readRecordEnvelope accepted %q", line)
+		}
+	}
+	if _, err := readRecordEnvelope([]byte(`{"format":"json"}`)); err != nil {
+		t.Fatalf("readRecordEnvelope refused a valid record: %v", err)
+	}
+}
