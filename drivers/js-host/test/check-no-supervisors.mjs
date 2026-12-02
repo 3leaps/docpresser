@@ -28,6 +28,16 @@ if (browsers.length > 0) {
 	killPids(browsers.map((b) => b.pid));
 	process.exit(1);
 }
+// workerd processes of the pinned build the tests used (JS_HOST_TEST_WORKERD).
+const workerd = process.env.JS_HOST_TEST_WORKERD || "";
+const isolates = await settle(() => browserProcesses(workerd), 3000);
+if (isolates.length > 0) {
+	process.stderr.write(
+		`js-host tests left ${isolates.length} workerd process(es) running: ${JSON.stringify(isolates)}\n`,
+	);
+	killPids(isolates.map((b) => b.pid));
+	process.exit(1);
+}
 process.stdout.write(
-	`[ok] no js-host supervisor${browser ? " or browser process" : ""} left running\n`,
+	`[ok] no js-host supervisor${browser ? ", browser" : ""}${workerd ? ", workerd" : ""} process left running\n`,
 );

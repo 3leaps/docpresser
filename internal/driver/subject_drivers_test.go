@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/3leaps/docpresser/internal/model"
 	v0 "github.com/3leaps/docpresser/schemas/docpresser/v0"
@@ -367,5 +368,51 @@ func TestJSHostBrowserThroughContainment(t *testing.T) {
 			}
 			t.Logf("peak RSS %d bytes, duration %d ns", obs.PeakRSSBytes, obs.DurationNs)
 		})
+	}
+}
+
+// TestJSHostWorkerdThroughContainment runs the js-host edge-isolate
+// environment through the same client and containment path as docpresser
+// run: the handshake must succeed within the coordinator's handshake timeout
+// and a case must be answered. It needs the pinned workerd in
+// JS_HOST_TEST_WORKERD.
+func TestJSHostWorkerdThroughContainment(t *testing.T) {
+	workerd := os.Getenv("JS_HOST_TEST_WORKERD")
+	if workerd == "" {
+		t.Skip("set JS_HOST_TEST_WORKERD to the pinned workerd binary")
+	}
+	node := toolOrSkip(t, "node")
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := specOf(t, "js-host", node, filepath.Join(root, "drivers", "js-host", "driver.mjs"),
+		"--subject", "baseline-jcs", "--env", "edge-isolate", "--workerd", workerd)
+	client, err := NewClient(spec, "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if err := client.Handshake(context.Background()); err != nil {
+		t.Fatalf("handshake: %v", err)
+	}
+	t.Logf("handshake took %s (coordinator timeout %s)", time.Since(started), handshakeTimeout)
+	raw := []byte(`{"b":1,"a":2}`)
+	sum := sha256.Sum256(raw)
+	pc := model.PackCase{
+		CaseID:      "edge.baseline",
+		Format:      "json",
+		Axis:        "correctness",
+		Operation:   "project_jcs",
+		InputPath:   "inputs/json/edge.json",
+		InputSHA256: hex.EncodeToString(sum[:]),
+		InputBytes:  int64(len(raw)),
+	}
+	obs, err := client.ExecuteCase(context.Background(), pc, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obs.Status != "ok" || obs.CanonicalValue != `{"a":2,"b":1}` {
+		t.Fatalf("status %q canonical %q (exit %d, signal %q)", obs.Status, obs.CanonicalValue, obs.ExitCode, obs.Signal)
 	}
 }

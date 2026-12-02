@@ -1,8 +1,9 @@
 // js-host bridge: runs a pure ES-module subject under a selected JavaScript
 // runtime environment and answers docpresser-driver/v0.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +23,13 @@ import {
 	writePage,
 } from "./browser.mjs";
 import { hex, writeMessage } from "./stderr.mjs";
+import {
+	CASE_INDEX,
+	CONTROL_INDEX,
+	WORKERD_COMPATIBILITY_DATE,
+	WORKERD_COMPATIBILITY_FLAGS,
+	writeWorkerdConfig,
+} from "./workerd.mjs";
 
 export { hex };
 
@@ -39,8 +47,9 @@ export const ENVIRONMENTS = [
 	"bun",
 	"browser-strict-csp",
 	"browser-csp-wasm",
+	"edge-isolate",
 ];
-export const PLANNED_ENVIRONMENTS = ["edge-isolate"];
+export const PLANNED_ENVIRONMENTS = [];
 const BROWSER_ENVIRONMENTS = new Set([
 	"browser-strict-csp",
 	"browser-csp-wasm",
@@ -268,6 +277,36 @@ export function resolveHost(env, options = {}) {
 			2,
 			{ detail: { environment: env } },
 		);
+	}
+	if (env === "edge-isolate") {
+		const workerd = options.workerd;
+		if (typeof workerd !== "string" || !path.isAbsolute(workerd)) {
+			throw new BridgeError(
+				"edge-isolate needs --workerd with an absolute path to workerd",
+				2,
+			);
+		}
+		let binary;
+		try {
+			binary = fs.realpathSync(workerd);
+			fs.accessSync(binary, fs.constants.X_OK);
+			if (!fs.statSync(binary).isFile()) {
+				throw new Error("not a file");
+			}
+		} catch (err) {
+			throw new BridgeError("the --workerd path is not an executable file", 2, {
+				detail: { path: workerd, error: err.message },
+			});
+		}
+		return {
+			env,
+			kind: "workerd",
+			binary,
+			args: ["serve"],
+			transport: "transport-workerd.mjs",
+			compatibilityDate: WORKERD_COMPATIBILITY_DATE,
+			compatibilityFlags: WORKERD_COMPATIBILITY_FLAGS,
+		};
 	}
 	if (BROWSER_ENVIRONMENTS.has(env)) {
 		const browser = options.browser;
@@ -883,6 +922,203 @@ export async function runBrowser(
 	}
 }
 
+// runWorkerd runs one worker in a fresh workerd, inside a supervisor that
+// leads its own process group (see supervisor.mjs). The worker's files are in
+// workDir/site, with main as its main module; the bridge writes the workerd
+// configuration (compatibility date and flags fixed, no nodejs_compat), starts
+// workerd listening on a unix socket in workDir, sends one request carrying the
+// run's nonce, and reads the result line from the response body. Once the
+// response has arrived the run is settled and the bridge ends workerd; a
+// settled run is judged on its response, not on how workerd ended afterwards.
+// The result has runHost's shape, plus the HTTP status and the configuration's
+// digest.
+export function runWorkerd(
+	host,
+	workDir,
+	main,
+	nonce,
+	deadlineMs,
+	maxBodyBytes = 256 * 1024 * 1024,
+) {
+	const socketPath = path.join(workDir, "w.sock");
+	let config;
+	try {
+		config = writeWorkerdConfig(
+			workDir,
+			path.join(workDir, "site"),
+			main,
+			socketPath,
+		);
+	} catch (err) {
+		throw new BridgeError("the case cannot be packaged for workerd", 3, {
+			detail: { error: err.message },
+		});
+	}
+	const argv = [host.binary, ...host.args, config.configPath];
+	return new Promise((resolve) => {
+		const supervisor = spawn(
+			process.execPath,
+			[SUPERVISOR_PATH, "--bridge-pid", String(process.pid)],
+			{
+				cwd: workDir,
+				env: {},
+				detached: true,
+				stdio: ["pipe", "pipe", "pipe", "pipe"],
+			},
+		);
+		const pgid = supervisor.pid;
+		if (pgid !== undefined) {
+			liveGroups.add(pgid);
+		}
+		let err = "";
+		let statusText = "";
+		let finished = false;
+		let timedOut = false;
+		let settled = false;
+		let overflow = false;
+		let httpStatus;
+		let body = "";
+		let graceTimer = null;
+		let poll = null;
+
+		const finish = () => {
+			if (finished) {
+				return;
+			}
+			finished = true;
+			clearTimeout(deadline);
+			clearTimeout(graceTimer);
+			clearTimeout(poll);
+			if (pgid !== undefined) {
+				killGroup(pgid);
+			}
+			for (const stream of supervisor.stdio) {
+				stream?.destroy();
+			}
+			let status = null;
+			const line = statusText.split("\n")[0];
+			if (line) {
+				try {
+					status = JSON.parse(line);
+				} catch {
+					status = null;
+				}
+			}
+			const prefix = `JSHOST:${nonce}:`;
+			const results = [];
+			let malformed = 0;
+			for (const l of body.split("\n")) {
+				if (!l.startsWith(prefix)) {
+					continue;
+				}
+				try {
+					results.push(JSON.parse(l.slice(prefix.length)));
+				} catch {
+					malformed++;
+				}
+			}
+			resolve({
+				status,
+				timedOut,
+				incomplete: !settled && !timedOut,
+				settled,
+				overflow,
+				httpStatus,
+				configSha256: config.sha256,
+				spawnError: status?.spawn_error || null,
+				argv,
+				pid: pgid,
+				results,
+				malformed,
+				stderr: err.slice(0, 8192),
+			});
+		};
+		const abort = () => {
+			if (pgid !== undefined) {
+				killGroup(pgid);
+			}
+			if (graceTimer === null) {
+				graceTimer = setTimeout(finish, CLOSE_GRACE_MS);
+			}
+		};
+		const deadline = setTimeout(() => {
+			if (!settled) {
+				timedOut = true;
+			}
+			abort();
+		}, deadlineMs);
+
+		supervisor.stdout.on("data", () => {});
+		supervisor.stderr.on("data", (chunk) => {
+			if (err.length < 8192) {
+				err += chunk.toString("utf8");
+			}
+		});
+		supervisor.stdio[3].on("data", (chunk) => {
+			statusText += chunk.toString("utf8");
+		});
+		supervisor.stdin.on("error", () => {});
+		supervisor.on("error", () => finish());
+		supervisor.on("close", () => finish());
+		supervisor.stdin.write(
+			`${JSON.stringify({
+				binary: host.binary,
+				args: argv.slice(1),
+				cwd: workDir,
+				env: hostEnv(host.env, workDir),
+				hostStdin: "",
+			})}\n`,
+		);
+
+		const request = () => {
+			const req = http.request(
+				{
+					socketPath,
+					path: "/",
+					method: "GET",
+					headers: { "x-js-host-nonce": nonce },
+				},
+				(res) => {
+					httpStatus = res.statusCode;
+					let bytes = 0;
+					res.on("data", (chunk) => {
+						bytes += chunk.length;
+						if (bytes > maxBodyBytes) {
+							overflow = true;
+							abort();
+							return;
+						}
+						body += chunk.toString("utf8");
+					});
+					res.on("end", () => {
+						if (!overflow && !finished) {
+							settled = true;
+							finish();
+						}
+					});
+					res.on("error", () => {});
+				},
+			);
+			req.on("error", () => {
+				// workerd went away before answering: the run is incomplete.
+			});
+			req.end();
+		};
+		// Wait for workerd's socket, then send the one request.
+		const waitForSocket = () => {
+			if (finished) {
+				return;
+			}
+			if (fs.existsSync(socketPath)) {
+				request();
+				return;
+			}
+			poll = setTimeout(waitForSocket, 10);
+		};
+		waitForSocket();
+	});
+}
+
 // runIn runs one script (already written to the case directory) under the
 // host: a browser page, or a process for the other hosts.
 function runIn(host, workDir, script, nonce, deadlineMs, maxStdoutBytes) {
@@ -890,6 +1126,9 @@ function runIn(host, workDir, script, nonce, deadlineMs, maxStdoutBytes) {
 		return runBrowser(host, workDir, [{ path: "", nonce }], deadlineMs).then(
 			(observed) => observed[0],
 		);
+	}
+	if (host.kind === "workerd") {
+		return runWorkerd(host, workDir, "index.mjs", nonce, deadlineMs);
 	}
 	return runHost(host, workDir, script, nonce, deadlineMs, maxStdoutBytes);
 }
@@ -935,6 +1174,12 @@ export function abnormal(observed) {
 			detail: { error: observed.protocolError },
 		};
 	}
+	if (observed.httpStatus !== undefined && observed.httpStatus !== 200) {
+		return {
+			reason: "the isolate answered with an error status",
+			detail: { http_status: observed.httpStatus },
+		};
+	}
 	// A settled browser page is judged on its own window; the browser's end
 	// afterwards (the bridge ends it) does not count.
 	if (observed.settled) {
@@ -972,6 +1217,12 @@ function prepareCase(workDir, subject, host, mode, operation, input) {
 		workDir = path.join(workDir, "site");
 		fs.mkdirSync(workDir);
 		writePage(workDir, "shim.mjs", nonce);
+	} else if (host.kind === "workerd") {
+		// The worker's modules: its main module, then the same files as for
+		// the other hosts.
+		workDir = path.join(workDir, "site");
+		fs.mkdirSync(workDir);
+		fs.writeFileSync(path.join(workDir, "index.mjs"), CASE_INDEX);
 	}
 	const entry = `./subject/${subject.manifest.entry}`;
 	fs.writeFileSync(
@@ -1041,8 +1292,14 @@ export async function runControls(
 				});
 				continue;
 			}
+			let dir = workDir;
+			if (host.kind === "workerd") {
+				dir = path.join(workDir, "site");
+				fs.mkdirSync(dir);
+				fs.writeFileSync(path.join(dir, "index.mjs"), CONTROL_INDEX);
+			}
 			fs.writeFileSync(
-				path.join(workDir, "control.mjs"),
+				path.join(dir, "control.mjs"),
 				source.replaceAll("__NONCE__", nonce),
 			);
 			const observed = await runIn(
@@ -1139,6 +1396,31 @@ async function runBrowserControls(host, expectations, sources, budgetEnd) {
 	} finally {
 		removeWorkDir(workDir);
 	}
+}
+
+// workerdRuntime reads the binary's own version ("workerd <date>") and adds
+// the compatibility date and flags every run uses.
+function workerdRuntime(host) {
+	const r = spawnSync(host.binary, ["--version"], {
+		encoding: "utf8",
+		env: {},
+		timeout: 5000,
+	});
+	const m = /^workerd (\d{4}-\d{2}-\d{2})$/.exec(String(r.stdout).trim());
+	if (r.status !== 0 || !m) {
+		return {
+			reason: "workerd reported an unexpected version",
+			detail: { output: String(r.stdout).slice(0, 200), status: r.status },
+		};
+	}
+	return {
+		runtime: {
+			name: "workerd",
+			version: m[1],
+			compatibility_date: host.compatibilityDate,
+			compatibility_flags: host.compatibilityFlags,
+		},
+	};
 }
 
 // browserRuntime reads Browser.getVersion: product "HeadlessChrome/<x.y.z.w>".
@@ -1245,6 +1527,16 @@ export async function handshake(subject, host, controlSet = {}) {
 	if (host.kind === "browser") {
 		facts.host.csp_header = { value: host.csp, provenance: "declared" };
 	}
+	if (host.kind === "workerd") {
+		facts.host.compatibility_date = {
+			value: host.compatibilityDate,
+			provenance: "declared",
+		};
+		facts.host.compatibility_flags = {
+			value: host.compatibilityFlags,
+			provenance: "declared",
+		};
+	}
 	if (!controls.pass) {
 		return {
 			ok: false,
@@ -1253,7 +1545,9 @@ export async function handshake(subject, host, controlSet = {}) {
 		};
 	}
 	let probed;
-	if (host.kind === "browser") {
+	if (host.kind === "workerd") {
+		probed = workerdRuntime(host);
+	} else if (host.kind === "browser") {
 		probed =
 			controls.runtime && !controls.runtime.invalid
 				? { runtime: controls.runtime }
@@ -1296,6 +1590,7 @@ export async function handshake(subject, host, controlSet = {}) {
 		host: hostStatusFact(probe),
 		violations: probe.violations,
 		requests: probe.requests,
+		config_sha256: probe.configSha256,
 		provenance: "bridge-observed",
 	};
 	const failure = abnormal(probe);
@@ -1363,7 +1658,9 @@ export async function handshake(subject, host, controlSet = {}) {
 			detail: { phase: JSON.stringify(got.phase) },
 		};
 	}
-	const runtimeLabel = `${runtime.name} ${runtime.version}`;
+	const runtimeLabel = runtime.compatibility_date
+		? `${runtime.name} ${runtime.version}, compatibility date ${runtime.compatibility_date}`
+		: `${runtime.name} ${runtime.version}`;
 	return {
 		ok: true,
 		facts,

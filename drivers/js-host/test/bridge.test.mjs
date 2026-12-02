@@ -190,19 +190,7 @@ for (const env of RUNTIMES) {
 	});
 }
 
-test("planned and unknown environments are refused at handshake", () => {
-	for (const env of ["edge-isolate"]) {
-		const r = drive([
-			"--subject",
-			"baseline-jcs",
-			"--env",
-			env,
-			"--docpresser-handshake",
-		]);
-		assert.equal(r.code, 2);
-		assert.equal(r.stdout, "");
-		assert.match(r.stderr, /not implemented in this build/);
-	}
+test("unknown environments are refused at handshake", () => {
 	const r = drive([
 		"--subject",
 		"baseline-jcs",

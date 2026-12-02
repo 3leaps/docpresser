@@ -103,8 +103,23 @@ const NODE_FS_REFUSED = {
 	],
 };
 
-// Expected control results per environment. The edge isolate adds its
-// expectations when its host is implemented.
+// Edge-isolate refusals, as workerd reports them: there is no policy report,
+// only the error the runtime throws, matched exactly.
+const EDGE_EVAL_REFUSED = {
+	outcome: "threw",
+	error_class: "EvalError",
+	message_pattern: "^Code generation from strings disallowed for this context$",
+};
+const EDGE_WASM_REFUSED = {
+	outcome: "threw",
+	error_class: "CompileError",
+	message_pattern:
+		"^WebAssembly\\.Module\\(\\): Wasm code generation disallowed by embedder$",
+};
+
+// Expected control results per environment. In the edge isolate, node:fs
+// resolves: at the pinned compatibility date workerd provides it by default,
+// backed by its own virtual file system (no host files).
 export const CONTROL_EXPECTATIONS = {
 	node: RAN,
 	deno: RAN,
@@ -120,6 +135,12 @@ export const CONTROL_EXPECTATIONS = {
 		"wasm-compile": RAN["wasm-compile"],
 		"eval-function": EVAL_REFUSED,
 		"node-fs-import": NODE_FS_REFUSED,
+	},
+	"edge-isolate": {
+		"trivial-module": RAN["trivial-module"],
+		"wasm-compile": EDGE_WASM_REFUSED,
+		"eval-function": EDGE_EVAL_REFUSED,
+		"node-fs-import": RAN["node-fs-import"],
 	},
 };
 
@@ -158,13 +179,19 @@ export function evaluateControl(expected, observed) {
 	if (observed.incomplete) {
 		return {
 			pass: false,
-			reason: "the browser ended before the control finished",
+			reason: "the host ended before the control finished",
 		};
 	}
 	if (observed.protocolError) {
 		return {
 			pass: false,
 			reason: `browser protocol failure: ${observed.protocolError}`,
+		};
+	}
+	if (observed.httpStatus !== undefined && observed.httpStatus !== 200) {
+		return {
+			pass: false,
+			reason: `the isolate answered with HTTP status ${observed.httpStatus}`,
 		};
 	}
 	if (observed.extraTargets?.length > 0) {

@@ -343,8 +343,8 @@ driver-yamlprims-rust:  ## Build and test the Rust yamlprims driver from its com
 driver-serde-yaml-rust:  ## Build and test the Rust serde_yaml driver from its committed Cargo.lock
 	cd drivers/serde-yaml-rust && cargo build --release --locked && cargo test --release --locked
 
-driver-js-host:  ## Test the JavaScript runtime-host driver (deno/bun skipped when absent; browser tests need JS_HOST_TEST_BROWSER)
-	@cd drivers/js-host && status=0; node --test test/bridge.test.mjs test/hardening.test.mjs test/browser.test.mjs || status=1; bash browser/fetch-chrome-headless-shell.test.sh || status=1; node test/check-no-supervisors.mjs || status=1; exit $$status
+driver-js-host:  ## Test the JavaScript runtime-host driver (deno/bun skipped when absent; browser and edge tests need JS_HOST_TEST_BROWSER and JS_HOST_TEST_WORKERD)
+	@cd drivers/js-host && status=0; node --test test/bridge.test.mjs test/hardening.test.mjs test/browser.test.mjs test/edge.test.mjs || status=1; bash browser/fetch-chrome-headless-shell.test.sh || status=1; bash workerd/fetch-workerd.test.sh || status=1; node test/check-no-supervisors.mjs || status=1; exit $$status
 
 lint:  ## Run lint checks with goneat
 	@if [ -z "$(GONEAT_BIN)" ]; then echo "❌ goneat not found. Run 'make bootstrap' first."; exit 1; fi

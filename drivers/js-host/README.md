@@ -6,7 +6,8 @@ no npm dependencies; the subject runs in a separate host process.
 
 ```sh
 node drivers/js-host/driver.mjs --subject <name|/absolute/dir> --env <environment> \
-    [--browser </absolute/path/to/chrome-headless-shell>]
+    [--browser </absolute/path/to/chrome-headless-shell>] \
+    [--workerd </absolute/path/to/workerd>]
 ```
 
 `--subject` is the name of a bundled subject under `subjects/`, or an
@@ -15,21 +16,22 @@ because `docpresser run` starts the driver in a scratch directory.
 
 ## Environments
 
-| `--env`              | Host                                                                                      | Status                                 |
-| -------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------- |
-| `node`               | `node <script>`                                                                           | implemented                            |
-| `deno`               | `deno run --no-prompt --cached-only --no-config --no-lock <script>` (no permission flags) | implemented                            |
-| `bun`                | `bun --no-install <script>`                                                               | implemented                            |
-| `browser-strict-csp` | pinned chrome-headless-shell; page served with `default-src 'none'; script-src 'self'`    | implemented                            |
-| `browser-csp-wasm`   | as above, with `script-src 'self' 'wasm-unsafe-eval'`                                     | implemented                            |
-| `edge-isolate`       |                                                                                           | not implemented in this build; refused |
+| `--env`              | Host                                                                                      | Status      |
+| -------------------- | ----------------------------------------------------------------------------------------- | ----------- |
+| `node`               | `node <script>`                                                                           | implemented |
+| `deno`               | `deno run --no-prompt --cached-only --no-config --no-lock <script>` (no permission flags) | implemented |
+| `bun`                | `bun --no-install <script>`                                                               | implemented |
+| `browser-strict-csp` | pinned chrome-headless-shell; page served with `default-src 'none'; script-src 'self'`    | implemented |
+| `browser-csp-wasm`   | as above, with `script-src 'self' 'wasm-unsafe-eval'`                                     | implemented |
+| `edge-isolate`       | pinned workerd; one worker, compatibility date 2026-11-01, no compatibility flags         | implemented |
 
 The host runs with an empty environment except `HOME` and `TMPDIR` (the case
 directory), `NO_COLOR`, and per-host settings (`DENO_DIR`,
 `DENO_NO_UPDATE_CHECK` for Deno; `DO_NOT_TRACK` for Bun). The node, deno and
-bun binaries are found on `PATH`. The browser is never found on `PATH`, and
-no installed browser is used: the browser environments need `--browser`, an
-absolute path to the pinned build.
+bun binaries are found on `PATH`. The browser and workerd are never found on
+`PATH`, and no installed copy is used: the browser environments need
+`--browser` and `edge-isolate` needs `--workerd`, each an absolute path to the
+pinned build.
 
 ### Browser
 
@@ -105,6 +107,46 @@ crash or detach event before the page closed, and its page received no error
 event. A subject whose worker dies that way is answered `ok` if the subject
 itself answers; a page crash, and an uncaught exception in any target, are
 observed.
+
+### Edge isolate
+
+The edge isolate is workerd, pinned per platform in
+[`workerd/workerd.pins`](workerd/workerd.pins) (macOS arm64 and Linux x64).
+Install it with:
+
+```sh
+mkdir /tmp/workerd
+drivers/js-host/workerd/fetch-workerd.sh darwin-arm64 /tmp/workerd
+```
+
+The script downloads the npm package archive `@cloudflare/workerd-<platform>`,
+requires its SHA-256 to equal the pin, extracts only `package/bin/workerd`,
+and prints the binary path to pass as `--workerd`. When the pins were made,
+each archive matched the registry's integrity value and its registry
+signature and build provenance attestation verified; the pin file records
+the details.
+
+Each run (a control, the load probe or a case) starts a fresh workerd with a
+generated configuration: one worker whose modules are the run's files (the
+shim, the subject's files, the input module), compatibility date 2026-11-01,
+and no compatibility flags (in particular, not `nodejs_compat`). workerd
+listens on a unix socket in the run's directory; the driver sends one
+request carrying the run's nonce and reads the result line from the
+response, then ends workerd. A response other than HTTP 200, or workerd
+ending before it answers, makes the run abnormal. Results are labeled
+"workerd <version>, compatibility date <date>"; they describe workerd, not
+any hosted service built on it. The facts line records the compatibility
+date and flags (declared) and the load probe's configuration digest
+(observed).
+
+At this compatibility date workerd provides some `node:` modules by default,
+including a `node:fs` backed by its own virtual file system, which cannot
+reach the host's files. workerd refuses code generation (`eval`,
+`new Function`, compiling WebAssembly from bytes) with an error, but reports
+it nowhere outside the worker, and the error is one the subject can catch or
+throw itself. So the edge isolate records no policy violations: a load that
+fails this way is `failed`, with its error class and message, never
+`refused_by_policy`, and a case is answered as the subject answers.
 
 ## Subject adapters
 
@@ -218,6 +260,16 @@ A control page with an uncaught exception or a crash fails:
 | indirect `eval`, `new Function` | refused: `EvalError`, violation `script-src` / `kEvalViolation`                                                                 | same as strict             |
 | `import("node:fs")`             | fails: `TypeError` "Failed to fetch dynamically imported module", violation `script-src-elem` / `kURLViolation`, blocked `node` | same as strict             |
 
+In the edge isolate there is no policy report; a refusal counts only with the
+exact error workerd throws:
+
+| Control                         | `edge-isolate`                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------- |
+| trivial module                  | runs: `42`                                                                                  |
+| `new WebAssembly.Module`        | refused: `CompileError` "WebAssembly.Module(): Wasm code generation disallowed by embedder" |
+| indirect `eval`, `new Function` | refused: `EvalError` "Code generation from strings disallowed for this context"             |
+| `import("node:fs")`             | runs: `"function"` (workerd's virtual file system)                                          |
+
 ## Trust model
 
 A subject is trusted only for its own answer. It computes its result, so a
@@ -315,11 +367,13 @@ make driver-js-host
 ```
 
 Deno and Bun cases are skipped when those runtimes are not installed. The
-browser tests need the pinned browser: set `JS_HOST_TEST_BROWSER` to the
-binary path the fetch script printed; without it they are skipped, with that
-reason. The fetch script's own offline test runs with the target. Each
+browser tests need the pinned browser and the edge tests the pinned workerd:
+set `JS_HOST_TEST_BROWSER` and `JS_HOST_TEST_WORKERD` to the binary paths the
+fetch scripts printed; without them those tests are skipped, with that
+reason. Both fetch scripts' offline tests run with the target. Each
 test file fails if a supervisor outlives the driver that started it, and the
 target then fails if any supervisor of this checkout, or any process of the
-browser in `JS_HOST_TEST_BROWSER`, is still running. Tests
+browser in `JS_HOST_TEST_BROWSER` or the workerd in `JS_HOST_TEST_WORKERD`, is
+still running. Tests
 clean up only the processes they recorded, or groups led by this checkout's
 supervisor.

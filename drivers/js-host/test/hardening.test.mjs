@@ -976,7 +976,11 @@ test("no module in the driver process writes to stderr except the writer", () =>
 			continue;
 		}
 		seen.add(file);
-		const source = fs.readFileSync(file, "utf8");
+		// Template literals hold code run elsewhere (control sources, the
+		// worker's entry module), not this module's imports.
+		const source = fs
+			.readFileSync(file, "utf8")
+			.replace(/`(?:\\.|[^`\\])*`/g, "``");
 		for (const m of source.matchAll(/from\s+"(\.{1,2}\/[^"]+)"/g)) {
 			queue.push(path.resolve(path.dirname(file), m[1]));
 		}
@@ -988,6 +992,7 @@ test("no module in the driver process writes to stderr except the writer", () =>
 		"lib/browser.mjs",
 		"lib/controls.mjs",
 		"lib/stderr.mjs",
+		"lib/workerd.mjs",
 	]);
 	const writes =
 		/process\.stderr|console\.(log|error|warn|info|debug|trace)|_rawDebug|writeSync\(\s*2\b/;
