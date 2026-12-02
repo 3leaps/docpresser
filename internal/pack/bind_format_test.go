@@ -80,3 +80,40 @@ func TestBindCorpus_RefusesRecordWithoutFormat(t *testing.T) {
 		t.Fatalf("BindCorpus error = %v, want a missing-format refusal", err)
 	}
 }
+
+// Selection members are read by exact key. A case variant or a repeated
+// selection key fails the bind instead of overriding the checked value.
+func TestBindCorpus_RefusesAmbiguousSelectionKeys(t *testing.T) {
+	sha := sha256Hex([]byte("a: 1\n"))
+	rest := `"category":"scalar-resolution","execution":{"tier":"smoke","hazards":[]},"input":{"path":"fixtures/yaml/simple.yaml","bytes":5,"sha256":"` + sha + `"},"expectations":{"value":[{"profile":"yamlprims-core","profile_revision":3,"documents":[{"t":"map","entries":[[{"t":"str","v":"a"},{"t":"int","v":"1"}]]}]}]},"review":{"rationale":"x"}}`
+	variants := map[string]struct{ line, want string }{
+		"version overridden by case variant": {`{"schema_version":"case/v2","SCHEMA_VERSION":"case/v1","id":"yaml.v.a","format":"yaml",` + rest, `differs from "schema_version" only in case`},
+		"format spelled in another case":     {`{"schema_version":"case/v1","id":"yaml.v.b","Format":"yaml",` + rest, `differs from "format" only in case`},
+		"json format overridden to yaml":     {`{"schema_version":"case/v1","id":"yaml.v.c","format":"json","Format":"yaml",` + rest, `differs from "format" only in case`},
+		"format repeated":                    {`{"schema_version":"case/v1","id":"yaml.v.d","format":"json","format":"yaml",` + rest, `"format" is repeated`},
+		"format not a string":                {`{"schema_version":"case/v1","id":"yaml.v.e","format":["yaml"],` + rest, `"format" must be a string`},
+	}
+	for name, v := range variants {
+		t.Run(name, func(t *testing.T) {
+			dir := corpusWithExtraRecords(t, []string{v.line}, nil)
+			_, err := BindCorpus(context.Background(), dir, "smoke", filepath.Join(t.TempDir(), "pack"))
+			if err == nil || !strings.Contains(err.Error(), v.want) {
+				t.Fatalf("BindCorpus error = %v, want %q", err, v.want)
+			}
+		})
+	}
+}
+
+// A record of another format is skipped before any YAML decoding, so a shape
+// that the YAML record type cannot hold does not fail the bind.
+func TestBindCorpus_SkipsOtherFormatsWithoutDecodingThem(t *testing.T) {
+	line := `{"format":"json","schema_version":"json-case/v2","id":"json.future","expectations":{"value":{}},"execution":"not-an-object","input":7}`
+	dir := corpusWithExtraRecords(t, []string{line}, nil)
+	loaded, err := BindCorpus(context.Background(), dir, "smoke", filepath.Join(t.TempDir(), "pack"))
+	if err != nil {
+		t.Fatalf("BindCorpus failed: %v", err)
+	}
+	if loaded.Pack.CaseCount != 1 {
+		t.Fatalf("CaseCount = %d, want 1", loaded.Pack.CaseCount)
+	}
+}
