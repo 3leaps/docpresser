@@ -452,30 +452,43 @@ export function runHost(
 // are already under workDir/site/<page.path>; the profile goes to
 // workDir/profile. The bridge serves the site on 127.0.0.1 with the
 // environment's exact Content-Security-Policy header. For each page in turn it
-// opens a new browser context, adds the __jsHost binding, auto-attaches the
-// page's workers, navigates, and reads that page's result line from the
-// binding and its policy violations from the browser's own issue reports
-// (for the page and its workers), never from stdout.
+// opens a new browser context, adds the __jsHost binding, navigates, and reads
+// that page's result line from the binding (page session only) and policy
+// violations from the browser's own issue reports, never from stdout.
+//
+// Attribution. A case or load probe (one page, mode "run") has the browser to
+// itself, so every target that appears in it is attached as it starts (pages,
+// iframes, dedicated, shared and service workers, worklets), held until its
+// reporting is enabled, and every policy violation, uncaught exception and
+// crash from any of them counts for the run. Service workers are refused: a
+// service worker target is never resumed, so its code never runs, and it is
+// recorded as a violation. The controls (mode "controls") share one browser;
+// each control's events count for that control, and controls start no other
+// targets, so any other target that appears fails every control.
 //
 // Timing: every page must report its result before the result deadline, which
-// is the run's deadline minus the settle window, so a result that is accepted
-// always keeps its full window for late violation reports and exceptions.
-// After a page's settle window, nothing more is recorded for it. Once a page
-// has reported, no deadline applies to it; only pages that had not reported
-// when the result deadline passed are timed out. When the last page has
-// settled, the bridge ends the browser itself. A settled page is judged on
-// what happened in its own window, so neither that shutdown nor a later
-// page's failure makes it a timeout or a crash.
-//
-// A case or load probe runs alone in its own browser. The controls share one
-// browser, which never loads subject code.
-export async function runBrowser(host, workDir, pages, deadlineMs) {
+// is the run's deadline minus the settle window, so an accepted result always
+// keeps its full window. A target that starts during the window extends it
+// until a full window has passed since it was resumed (within the run's
+// deadline). After a page's window, nothing more is recorded for it. Once a
+// page has reported, no deadline applies to it; only pages that had not
+// reported when their result deadline passed are timed out. When the last page
+// has settled, the bridge ends the browser itself; a settled page is judged on
+// what happened in its own window.
+export async function runBrowser(
+	host,
+	workDir,
+	pages,
+	deadlineMs,
+	mode = "run",
+) {
 	const siteDir = path.join(workDir, "site");
 	const profileDir = path.join(workDir, "profile");
 	fs.mkdirSync(profileDir);
 	const server = await startSiteServer(siteDir, host.csp);
 	const startedAt = Date.now();
 	const resultDeadlineAt = startedAt + deadlineMs - BROWSER_SETTLE_MS;
+	const attributeAll = mode === "run";
 	try {
 		return await new Promise((resolve) => {
 			const supervisor = spawn(
@@ -498,6 +511,14 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 			let graceTimer = null;
 			let protocolError = null;
 			let browserVersion = null;
+			// Targets present before the first page (the browser's own blank
+			// page); they run no code and are not counted.
+			const baseline = new Set();
+			// Targets other than the pages, in controls mode (unexpected).
+			const extraTargets = [];
+			const seenTargets = new Set();
+			let pendingSetups = 0;
+			let lastResumedAt = 0;
 			const argv = [
 				host.binary,
 				...host.args,
@@ -506,6 +527,8 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 			];
 			const state = pages.map((page) => ({
 				page,
+				browserContextId: null,
+				targetId: null,
 				sessionId: null,
 				children: new Set(),
 				results: [],
@@ -554,6 +577,7 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 							// judged on what happened in that window, not on how
 							// the browser ended afterwards.
 							settled: s.done,
+							extraTargets: [...extraTargets],
 							argv,
 							overflow: false,
 							spawnError: status?.spawn_error || null,
@@ -625,42 +649,111 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 			);
 
 			const cdp = new Cdp(supervisor.stdio[4], supervisor.stdio[5]);
-			const owner = (sessionId) =>
-				state.find(
+			const autoAttach = (sessionId) =>
+				cdp.send(
+					"Target.setAutoAttach",
+					{ autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
+					sessionId,
+				);
+			// The page (or control) a session's events count for.
+			const owner = (sessionId) => {
+				if (attributeAll) {
+					return state[0];
+				}
+				return state.find(
 					(x) =>
 						sessionId !== undefined &&
 						(x.sessionId === sessionId || x.children.has(sessionId)),
 				);
-			// A worker (or other child target) of a page: record its issues and
-			// exceptions with the page's, and release it only once that is set up.
-			const adoptChild = async (s, childSession) => {
-				s.children.add(childSession);
-				try {
-					await cdp.send("Runtime.enable", {}, childSession);
-					await cdp.send("Audits.enable", {}, childSession);
-					await cdp.send(
-						"Target.setAutoAttach",
-						{ autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
-						childSession,
-					);
-				} catch {
-					// the child may already be gone
-				}
-				await cdp
-					.send("Runtime.runIfWaitingForDebugger", {}, childSession)
-					.catch(() => {});
 			};
-			cdp.onEvent((event) => {
-				const s = owner(event.sessionId);
-				// Nothing is recorded for a page after its settle window.
-				if (!s || s.done) {
+			// adopt enables reporting on a newly attached target and then lets it
+			// run. The settle window waits for adoptions in progress.
+			const adopt = async (s, sessionId) => {
+				pendingSetups++;
+				s.children.add(sessionId);
+				try {
+					await cdp.send("Runtime.enable", {}, sessionId).catch(() => {});
+					await cdp.send("Audits.enable", {}, sessionId).catch(() => {});
+					await cdp.send("Inspector.enable", {}, sessionId).catch(() => {});
+					await autoAttach(sessionId).catch(() => {});
+					await cdp
+						.send("Runtime.runIfWaitingForDebugger", {}, sessionId)
+						.catch(() => {});
+					lastResumedAt = Date.now();
+				} finally {
+					pendingSetups--;
+				}
+			};
+			const onAttached = (event) => {
+				const info = event.params?.targetInfo || {};
+				const sessionId = event.params?.sessionId;
+				// One of the pages: known by its id, or (before createTarget has
+				// answered) as the page in a browser context the bridge created.
+				const ours = state.some(
+					(s) =>
+						s.targetId === info.targetId ||
+						(info.type === "page" &&
+							s.targetId === null &&
+							s.browserContextId !== null &&
+							s.browserContextId === info.browserContextId),
+				);
+				if (!sessionId || ours) {
+					// One of the pages, attached explicitly; nothing to adopt.
+					if (sessionId && event.params?.waitingForDebugger) {
+						cdp
+							.send("Runtime.runIfWaitingForDebugger", {}, sessionId)
+							.catch(() => {});
+					}
 					return;
 				}
-				const resultPrefix = `JSHOST:${s.page.nonce}:`;
-				if (
-					event.method === "Runtime.bindingCalled" &&
-					event.sessionId === s.sessionId
-				) {
+				if (baseline.has(info.targetId)) {
+					cdp
+						.send("Runtime.runIfWaitingForDebugger", {}, sessionId)
+						.catch(() => {});
+					return;
+				}
+				const first = !seenTargets.has(info.targetId);
+				seenTargets.add(info.targetId);
+				if (!attributeAll) {
+					// Controls start no other targets; leave it held, and fail.
+					if (first) {
+						extraTargets.push(String(info.type));
+					}
+					return;
+				}
+				const s = state[0];
+				if (s.done) {
+					return;
+				}
+				if (info.type === "service_worker") {
+					// Refused: never resumed, recorded once.
+					if (first) {
+						s.violations.push({
+							directive: "",
+							type: "ServiceWorkerRefused",
+							blocked: String(info.url ?? ""),
+							disposition: "enforce",
+						});
+					}
+					return;
+				}
+				adopt(s, sessionId);
+			};
+			cdp.onEvent((event) => {
+				if (event.method === "Target.attachedToTarget") {
+					onAttached(event);
+					return;
+				}
+				const s = owner(event.sessionId);
+				// Nothing is recorded for a page after its settle window.
+				if (!s || s.done || event.sessionId === undefined) {
+					return;
+				}
+				if (event.method === "Runtime.bindingCalled") {
+					if (event.sessionId !== s.sessionId) {
+						return;
+					}
+					const resultPrefix = `JSHOST:${s.page.nonce}:`;
 					const payload = String(event.params?.payload ?? "");
 					if (payload.startsWith(resultPrefix)) {
 						try {
@@ -681,16 +774,28 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 				} else if (event.method === "Inspector.targetCrashed") {
 					s.crashed = true;
 					s.reported?.();
-				} else if (event.method === "Target.attachedToTarget") {
-					const childSession = event.params?.sessionId;
-					if (childSession) {
-						adoptChild(s, childSession);
-					}
 				}
 			});
+			// settle waits out the window after a result, extended until a full
+			// window has passed since the last target was resumed and no target
+			// setup is in progress.
+			const settle = async () => {
+				let until = Date.now() + BROWSER_SETTLE_MS;
+				while (!finished) {
+					until = Math.max(until, lastResumedAt + BROWSER_SETTLE_MS);
+					if (Date.now() >= until && pendingSetups === 0) {
+						return;
+					}
+					await new Promise((r) => setTimeout(r, 20));
+				}
+			};
 			(async () => {
 				browserVersion = await cdp.send("Browser.getVersion");
-				for (const s of state) {
+				const { targetInfos } = await cdp.send("Target.getTargets");
+				for (const info of targetInfos || []) {
+					baseline.add(info.targetId);
+				}
+				for (const [index, s] of state.entries()) {
 					const gotResult = new Promise((r) => {
 						s.reported = r;
 					});
@@ -698,10 +803,12 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 						"Target.createBrowserContext",
 						{ disposeOnDetach: true },
 					);
+					s.browserContextId = browserContextId;
 					const { targetId } = await cdp.send("Target.createTarget", {
 						url: "about:blank",
 						browserContextId,
 					});
+					s.targetId = targetId;
 					const { sessionId } = await cdp.send("Target.attachToTarget", {
 						targetId,
 						flatten: true,
@@ -711,11 +818,11 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 					await cdp.send("Runtime.enable", {}, sessionId);
 					await cdp.send("Inspector.enable", {}, sessionId);
 					await cdp.send("Audits.enable", {}, sessionId);
-					await cdp.send(
-						"Target.setAutoAttach",
-						{ autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
-						sessionId,
-					);
+					await autoAttach(sessionId);
+					if (index === 0) {
+						// Every target that appears in the browser from now on.
+						await autoAttach(undefined);
+					}
 					const base = s.page.path ? `/${s.page.path}` : "";
 					await cdp.send(
 						"Page.navigate",
@@ -738,7 +845,10 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 						abort();
 						return;
 					}
-					await new Promise((r) => setTimeout(r, BROWSER_SETTLE_MS));
+					await settle();
+					if (finished) {
+						return;
+					}
 					s.done = true;
 					// Close the page without waiting; the browser ends with the run.
 					cdp.send("Target.closeTarget", { targetId }).catch(() => {});
@@ -982,6 +1092,7 @@ async function runBrowserControls(host, expectations, sources, budgetEnd) {
 			workDir,
 			pages,
 			remaining(budgetEnd),
+			"controls",
 		);
 		const results = entries.map(([id, expected], index) => {
 			if (missing.has(id)) {

@@ -76,16 +76,25 @@ what happened within its own window.
 
 Policy violations are evidence from the browser itself, not from the page:
 the driver enables the DevTools `Audits` domain and records each
-`ContentSecurityPolicyIssue` the browser reports for the page and for any
-worker the page starts (violated directive, violation type, blocked URL when
-there is one, and whether it was enforced). Workers are attached as they
-start and held until their reporting is enabled, so a worker cannot run code
-before it is observed; their uncaught exceptions count as the page's. Page script can neither forge such a report nor hide one, for
+`ContentSecurityPolicyIssue` the browser reports (violated directive,
+violation type, blocked URL when there is one, and whether it was enforced).
+
+A load probe or a case has its browser to itself, so every target that
+appears in that browser counts for the run: the page, iframes, and dedicated,
+shared and service workers. Each target is attached as it starts and held
+until its reporting is enabled, so it cannot run code unobserved; its policy
+violations, uncaught exceptions and crash count as the run's. Service workers
+are refused: a service worker is never resumed, so its code never runs, and
+it is recorded as a `ServiceWorkerRefused` violation. In the controls'
+shared browser each control's events count for that control, and controls
+start no other targets: any other target that appears there is held and
+fails every control. Page script can neither forge such a report nor hide one, for
 example by stopping the `securitypolicyviolation` event. After the page's
 result, the browser stays open for a short settle window (250 ms) so that
-reports queued behind the result arrive. Nothing that arrives for a page
-after its settle window (a policy violation, an exception, a crash) is
-recorded.
+reports queued behind the result arrive. A target that starts during the
+window extends it until a full window has passed since that target was
+resumed, within the run's deadline. Nothing that arrives for a page after its
+settle window (a policy violation, an exception, a crash) is recorded.
 
 ## Subject adapters
 

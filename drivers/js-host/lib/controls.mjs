@@ -161,6 +161,18 @@ export function evaluateControl(expected, observed) {
 			reason: "the browser ended before the control finished",
 		};
 	}
+	if (observed.protocolError) {
+		return {
+			pass: false,
+			reason: `browser protocol failure: ${observed.protocolError}`,
+		};
+	}
+	if (observed.extraTargets?.length > 0) {
+		return {
+			pass: false,
+			reason: `unexpected targets in the control browser: ${observed.extraTargets.join(", ")}`,
+		};
+	}
 	if (observed.crashed) {
 		return { pass: false, reason: "the page crashed" };
 	}

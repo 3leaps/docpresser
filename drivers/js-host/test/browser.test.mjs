@@ -18,7 +18,7 @@ import {
 	runControls,
 } from "../lib/bridge.mjs";
 import { CSP_HEADERS, startSiteServer, writePage } from "../lib/browser.mjs";
-import { CONTROL_EXPECTATIONS } from "../lib/controls.mjs";
+import { CONTROL_EXPECTATIONS, evaluateControl } from "../lib/controls.mjs";
 import { CLASSIFIER_PHRASES } from "../lib/stderr.mjs";
 import { message, record } from "./lines.mjs";
 import {
@@ -777,5 +777,163 @@ test("abnormal() names the most specific reason first", () => {
 	assert.equal(
 		abnormal({ status: { exit_code: 0, signal: null }, crashed: true }).reason,
 		"the page crashed",
+	);
+});
+
+// caseViolations runs one case under strict CSP and returns its answer and the
+// violations it recorded.
+function strictCase(dir) {
+	const r = drive(browserArgs(dir, "browser-strict-csp"), request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	const resp = JSON.parse(r.stdout);
+	const line = r.stderr
+		.split("\n")
+		.find((l) => l.startsWith("js-host: policy violation during the case"));
+	const violations = line
+		? JSON.parse(
+				message(r.stderr, "policy violation during the case").detail.violations,
+			)
+		: [];
+	return { resp, violations };
+}
+
+test("a policy violation inside a subject's SharedWorker is recorded", {
+	skip: SKIP,
+}, (t) => {
+	const dir = tempSubject(
+		t,
+		"shared-worker-eval",
+		`${describeFor("shared-worker-eval")}export async function projectJcs() {
+	const worker = new SharedWorker(new URL("./shared.mjs", import.meta.url), { type: "module" });
+	const reply = await new Promise((resolve) => { worker.port.onmessage = (e) => resolve(e.data); worker.port.start(); });
+	return { ok: true, bytes: new TextEncoder().encode(JSON.stringify(reply)) };
+}
+`,
+	);
+	fs.writeFileSync(
+		path.join(dir, "shared.mjs"),
+		`onconnect = (e) => { let reply; try { reply = (0, eval)("1 + 1"); } catch (x) { reply = x.name; } e.ports[0].postMessage(reply); };\n`,
+	);
+	const { resp, violations } = strictCase(dir);
+	assert.equal(resp.error_code, "policy_violation");
+	assert.deepEqual(
+		violations.map((v) => [v.directive, v.type]),
+		[["script-src", "kEvalViolation"]],
+	);
+});
+
+test("a service worker is refused and recorded", { skip: SKIP }, (t) => {
+	const dir = tempSubject(
+		t,
+		"service-worker",
+		`${describeFor("service-worker")}export function projectJcs() {
+	navigator.serviceWorker.register(new URL("./sw.js", import.meta.url)).catch(() => {});
+	return { ok: true, bytes: new Uint8Array([49]) };
+}
+`,
+	);
+	fs.writeFileSync(
+		path.join(dir, "sw.js"),
+		`self.addEventListener("install", () => {});\n`,
+	);
+	const { resp, violations } = strictCase(dir);
+	assert.equal(resp.error_code, "policy_violation");
+	assert.deepEqual(
+		violations.map((v) => v.type),
+		["ServiceWorkerRefused"],
+	);
+	assert.match(violations[0].blocked, /\/subject\/sw\.js$/);
+});
+
+test("a policy violation inside a srcdoc iframe is recorded", {
+	skip: SKIP,
+}, (t) => {
+	const dir = tempSubject(
+		t,
+		"iframe-eval",
+		`${describeFor("iframe-eval")}export async function projectJcs() {
+	const frame = document.createElement("iframe");
+	frame.srcdoc = "<script src='" + new URL("./frame.js", import.meta.url) + "'></scr" + "ipt>";
+	document.body.append(frame);
+	await new Promise((resolve) => frame.addEventListener("load", resolve));
+	return { ok: true, bytes: new Uint8Array([49]) };
+}
+`,
+	);
+	fs.writeFileSync(
+		path.join(dir, "frame.js"),
+		`try { (0, eval)("1 + 1"); } catch {}\n`,
+	);
+	const { resp, violations } = strictCase(dir);
+	assert.equal(resp.error_code, "policy_violation");
+	assert.deepEqual(
+		violations.map((v) => [v.directive, v.type]),
+		[["script-src", "kEvalViolation"]],
+	);
+});
+
+test("a target started during the settle window is observed for a full window", {
+	skip: SKIP,
+}, (t) => {
+	// The subject answers, starts a worker 150 ms later, and the worker tries
+	// eval 200 ms after it starts: past the first window, inside the extended one.
+	const dir = tempSubject(
+		t,
+		"late-worker",
+		`${describeFor("late-worker")}export function projectJcs() {
+	setTimeout(() => new Worker(new URL("./late.mjs", import.meta.url), { type: "module" }), 150);
+	return { ok: true, bytes: new Uint8Array([49]) };
+}
+`,
+	);
+	fs.writeFileSync(
+		path.join(dir, "late.mjs"),
+		`setTimeout(() => { try { (0, eval)("1"); } catch {} }, 200);\n`,
+	);
+	const { resp, violations } = strictCase(dir);
+	assert.equal(resp.error_code, "policy_violation");
+	assert.deepEqual(
+		violations.map((v) => v.type),
+		["kEvalViolation"],
+	);
+});
+
+test("a control that starts another target fails", { skip: SKIP }, async () => {
+	const host = resolveHost("browser-strict-csp", { browser: BROWSER });
+	const spawning = `const out = globalThis.__jsHost;
+new Worker(new URL("./control.mjs", import.meta.url), { type: "module" });
+out("JSHOST:__NONCE__:" + JSON.stringify({ outcome: "ran", evidence: 1 }));
+`;
+	const result = await runControls(
+		host,
+		{ spawning: { outcome: "ran", evidence: 1 } },
+		{ spawning },
+	);
+	assert.equal(result.pass, false);
+	assert.match(
+		result.results[0].reason,
+		/unexpected targets in the control browser: worker/,
+	);
+});
+
+test("a control fails on a browser protocol failure", () => {
+	const observed = {
+		status: null,
+		settled: true,
+		results: [{ outcome: "ran", evidence: 42 }],
+		malformed: 0,
+		violations: [],
+		exceptions: 0,
+		protocolError: "protocol pipe closed",
+	};
+	const verdict = evaluateControl({ outcome: "ran", evidence: 42 }, observed);
+	assert.equal(verdict.pass, false);
+	assert.match(verdict.reason, /protocol failure/);
+	assert.equal(
+		evaluateControl(
+			{ outcome: "ran", evidence: 42 },
+			{ ...observed, protocolError: null },
+		).pass,
+		true,
 	);
 });
