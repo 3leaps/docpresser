@@ -155,21 +155,6 @@ export function evaluateControl(expected, observed) {
 				: `host failed to start: ${observed.spawnError}`,
 		};
 	}
-	if (!observed.status) {
-		return { pass: false, reason: "no exit status for the control host" };
-	}
-	if (observed.status.signal) {
-		return {
-			pass: false,
-			reason: `host killed by ${observed.status.signal}`,
-		};
-	}
-	if (observed.status.exit_code !== 0) {
-		return {
-			pass: false,
-			reason: `host exited ${observed.status.exit_code}`,
-		};
-	}
 	if (observed.incomplete) {
 		return {
 			pass: false,
@@ -184,6 +169,25 @@ export function evaluateControl(expected, observed) {
 			pass: false,
 			reason: `${observed.exceptions} uncaught exception(s) in the page`,
 		};
+	}
+	// A settled browser page is judged on its own window, not on how the
+	// browser ended afterwards; every other host must exit normally.
+	if (!observed.settled) {
+		if (!observed.status) {
+			return { pass: false, reason: "no exit status for the control host" };
+		}
+		if (observed.status.signal) {
+			return {
+				pass: false,
+				reason: `host killed by ${observed.status.signal}`,
+			};
+		}
+		if (observed.status.exit_code !== 0) {
+			return {
+				pass: false,
+				reason: `host exited ${observed.status.exit_code}`,
+			};
+		}
 	}
 	if (observed.malformed !== 0) {
 		return {

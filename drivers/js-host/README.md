@@ -64,14 +64,27 @@ uncaught exception in the page, a page crash, or a browser that exits before
 the page finishes makes the run abnormal, like a host that exits non-zero.
 Only the driver's own deadline makes a run time out.
 
+Timing in a browser run: a page must report its result before its result
+deadline, which is the run's deadline minus the settle window (below), so an
+accepted result always keeps its full settle window. Once a page has
+reported, no deadline applies to it; only a page that had not reported when
+its result deadline passed is timed out, and in the handshake's shared
+control browser a later control timing out does not affect an earlier one.
+When the last page has settled, the driver ends the browser itself; that
+shutdown is neither a timeout nor a crash, and a settled page is judged on
+what happened within its own window.
+
 Policy violations are evidence from the browser itself, not from the page:
 the driver enables the DevTools `Audits` domain and records each
-`ContentSecurityPolicyIssue` the browser reports for the page (violated
-directive, violation type, blocked URL when there is one, and whether it was
-enforced). Page script can neither forge such a report nor hide one, for
+`ContentSecurityPolicyIssue` the browser reports for the page and for any
+worker the page starts (violated directive, violation type, blocked URL when
+there is one, and whether it was enforced). Workers are attached as they
+start and held until their reporting is enabled, so a worker cannot run code
+before it is observed; their uncaught exceptions count as the page's. Page script can neither forge such a report nor hide one, for
 example by stopping the `securitypolicyviolation` event. After the page's
 result, the browser stays open for a short settle window (250 ms) so that
-reports queued behind the result arrive; a report later than that is not
+reports queued behind the result arrive. Nothing that arrives for a page
+after its settle window (a policy violation, an exception, a crash) is
 recorded.
 
 ## Subject adapters

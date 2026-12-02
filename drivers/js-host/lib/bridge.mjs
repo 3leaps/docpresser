@@ -71,7 +71,7 @@ const HOSTS = {
 const HANDSHAKE_BUDGET_MS = 9000;
 // After a page reports its result, the browser stays open this long so that
 // policy-violation reports queued behind the result still arrive.
-const BROWSER_SETTLE_MS = 250;
+export const BROWSER_SETTLE_MS = 250;
 // After a group kill, wait at most this long for the pipes to close.
 const CLOSE_GRACE_MS = 2000;
 
@@ -452,11 +452,20 @@ export function runHost(
 // are already under workDir/site/<page.path>; the profile goes to
 // workDir/profile. The bridge serves the site on 127.0.0.1 with the
 // environment's exact Content-Security-Policy header. For each page in turn it
-// opens a new browser context, adds the __jsHost binding, navigates, and reads
-// that page's result and policy-violation lines from binding calls, never from
-// stdout. Every page gets one result with the same shape as runHost's, plus
-// violations, uncaught exceptions, crash, requests and the browser's version;
-// the browser's exit status applies to all of them.
+// opens a new browser context, adds the __jsHost binding, auto-attaches the
+// page's workers, navigates, and reads that page's result line from the
+// binding and its policy violations from the browser's own issue reports
+// (for the page and its workers), never from stdout.
+//
+// Timing: every page must report its result before the result deadline, which
+// is the run's deadline minus the settle window, so a result that is accepted
+// always keeps its full window for late violation reports and exceptions.
+// After a page's settle window, nothing more is recorded for it. Once a page
+// has reported, no deadline applies to it; only pages that had not reported
+// when the result deadline passed are timed out. When the last page has
+// settled, the bridge ends the browser itself. A settled page is judged on
+// what happened in its own window, so neither that shutdown nor a later
+// page's failure makes it a timeout or a crash.
 //
 // A case or load probe runs alone in its own browser. The controls share one
 // browser, which never loads subject code.
@@ -465,6 +474,8 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 	const profileDir = path.join(workDir, "profile");
 	fs.mkdirSync(profileDir);
 	const server = await startSiteServer(siteDir, host.csp);
+	const startedAt = Date.now();
+	const resultDeadlineAt = startedAt + deadlineMs - BROWSER_SETTLE_MS;
 	try {
 		return await new Promise((resolve) => {
 			const supervisor = spawn(
@@ -483,7 +494,6 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 			}
 			let err = "";
 			let statusText = "";
-			let timedOut = false;
 			let finished = false;
 			let graceTimer = null;
 			let protocolError = null;
@@ -497,12 +507,14 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 			const state = pages.map((page) => ({
 				page,
 				sessionId: null,
+				children: new Set(),
 				results: [],
 				violations: [],
 				malformed: 0,
 				exceptions: 0,
 				crashed: false,
 				done: false,
+				timedOut: false,
 				reported: null,
 			}));
 
@@ -511,7 +523,7 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 					return;
 				}
 				finished = true;
-				clearTimeout(deadline);
+				clearTimeout(overall);
 				clearTimeout(graceTimer);
 				if (pgid !== undefined) {
 					killGroup(pgid);
@@ -534,11 +546,14 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 						const prefix = s.page.path ? `/${s.page.path}/` : "/";
 						return {
 							status,
-							// Only the deadline sets timedOut. A page that never
-							// finished otherwise (the browser exited or the
-							// protocol failed first) is incomplete.
-							timedOut,
-							incomplete: !s.done,
+							timedOut: s.timedOut,
+							// A page that neither finished nor timed out: the
+							// browser exited or the protocol failed first.
+							incomplete: !s.done && !s.timedOut,
+							// The page reported and its settle window ended: it is
+							// judged on what happened in that window, not on how
+							// the browser ended afterwards.
+							settled: s.done,
 							argv,
 							overflow: false,
 							spawnError: status?.spawn_error || null,
@@ -558,15 +573,32 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 					}),
 				);
 			};
-			const killAndFinishSoon = () => {
+			// abort kills the browser's group and finishes once its pipes close
+			// (or after the close grace).
+			const abort = () => {
 				if (pgid !== undefined) {
 					killGroup(pgid);
 				}
-				graceTimer = setTimeout(finish, CLOSE_GRACE_MS);
+				if (graceTimer === null) {
+					graceTimer = setTimeout(finish, CLOSE_GRACE_MS);
+				}
 			};
-			const deadline = setTimeout(() => {
-				timedOut = true;
-				killAndFinishSoon();
+			const timeOutUnfinished = () => {
+				for (const s of state) {
+					if (!s.done) {
+						s.timedOut = true;
+					}
+				}
+			};
+			// The run's own deadline guards everything, including a browser that
+			// never answers the protocol.
+			const overall = setTimeout(() => {
+				if (state.every((s) => s.done)) {
+					finish();
+				} else {
+					timeOutUnfinished();
+					abort();
+				}
 			}, deadlineMs);
 
 			supervisor.stdout.on("data", () => {});
@@ -593,15 +625,42 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 			);
 
 			const cdp = new Cdp(supervisor.stdio[4], supervisor.stdio[5]);
-			cdp.onEvent((event) => {
-				const s = state.find(
-					(x) => x.sessionId !== null && x.sessionId === event.sessionId,
+			const owner = (sessionId) =>
+				state.find(
+					(x) =>
+						sessionId !== undefined &&
+						(x.sessionId === sessionId || x.children.has(sessionId)),
 				);
-				if (!s) {
+			// A worker (or other child target) of a page: record its issues and
+			// exceptions with the page's, and release it only once that is set up.
+			const adoptChild = async (s, childSession) => {
+				s.children.add(childSession);
+				try {
+					await cdp.send("Runtime.enable", {}, childSession);
+					await cdp.send("Audits.enable", {}, childSession);
+					await cdp.send(
+						"Target.setAutoAttach",
+						{ autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
+						childSession,
+					);
+				} catch {
+					// the child may already be gone
+				}
+				await cdp
+					.send("Runtime.runIfWaitingForDebugger", {}, childSession)
+					.catch(() => {});
+			};
+			cdp.onEvent((event) => {
+				const s = owner(event.sessionId);
+				// Nothing is recorded for a page after its settle window.
+				if (!s || s.done) {
 					return;
 				}
 				const resultPrefix = `JSHOST:${s.page.nonce}:`;
-				if (event.method === "Runtime.bindingCalled") {
+				if (
+					event.method === "Runtime.bindingCalled" &&
+					event.sessionId === s.sessionId
+				) {
 					const payload = String(event.params?.payload ?? "");
 					if (payload.startsWith(resultPrefix)) {
 						try {
@@ -622,6 +681,11 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 				} else if (event.method === "Inspector.targetCrashed") {
 					s.crashed = true;
 					s.reported?.();
+				} else if (event.method === "Target.attachedToTarget") {
+					const childSession = event.params?.sessionId;
+					if (childSession) {
+						adoptChild(s, childSession);
+					}
 				}
 			});
 			(async () => {
@@ -647,25 +711,43 @@ export async function runBrowser(host, workDir, pages, deadlineMs) {
 					await cdp.send("Runtime.enable", {}, sessionId);
 					await cdp.send("Inspector.enable", {}, sessionId);
 					await cdp.send("Audits.enable", {}, sessionId);
+					await cdp.send(
+						"Target.setAutoAttach",
+						{ autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
+						sessionId,
+					);
 					const base = s.page.path ? `/${s.page.path}` : "";
 					await cdp.send(
 						"Page.navigate",
 						{ url: `http://127.0.0.1:${server.port}${base}/index.html` },
 						sessionId,
 					);
-					await gotResult;
+					let resultTimer;
+					const inTime = await Promise.race([
+						gotResult.then(() => true),
+						new Promise((r) => {
+							resultTimer = setTimeout(
+								() => r(false),
+								Math.max(0, resultDeadlineAt - Date.now()),
+							);
+						}),
+					]);
+					clearTimeout(resultTimer);
+					if (!inTime) {
+						timeOutUnfinished();
+						abort();
+						return;
+					}
 					await new Promise((r) => setTimeout(r, BROWSER_SETTLE_MS));
 					s.done = true;
-					await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
-					await cdp
-						.send("Target.disposeBrowserContext", { browserContextId })
-						.catch(() => {});
+					// Close the page without waiting; the browser ends with the run.
+					cdp.send("Target.closeTarget", { targetId }).catch(() => {});
 				}
-				await cdp.send("Browser.close").catch(() => {});
+				finish();
 			})().catch((e) => {
-				if (!finished && !timedOut) {
+				if (!finished && graceTimer === null) {
 					protocolError = e.message;
-					killAndFinishSoon();
+					abort();
 				}
 			});
 		});
@@ -694,6 +776,8 @@ function remaining(budgetEnd) {
 // abnormal describes a host that did not exit normally as a constant reason
 // plus detail, or returns null.
 export function abnormal(observed) {
+	// The most specific reason first: the deadline, then failures the driver
+	// observed directly, then the host's exit status.
 	if (observed.timedOut) {
 		return { reason: "deadline exceeded" };
 	}
@@ -704,21 +788,6 @@ export function abnormal(observed) {
 		return {
 			reason: "host failed to start",
 			detail: { error: observed.spawnError },
-		};
-	}
-	if (observed.status === null) {
-		return { reason: "no exit status from the host supervisor" };
-	}
-	if (observed.status.signal) {
-		return {
-			reason: "host killed by a signal",
-			detail: { signal: observed.status.signal },
-		};
-	}
-	if (observed.status.exit_code !== 0) {
-		return {
-			reason: "host exited non-zero",
-			detail: { exit_code: observed.status.exit_code },
 		};
 	}
 	if (observed.incomplete) {
@@ -737,6 +806,26 @@ export function abnormal(observed) {
 		return {
 			reason: "browser protocol failure",
 			detail: { error: observed.protocolError },
+		};
+	}
+	// A settled browser page is judged on its own window; the browser's end
+	// afterwards (the bridge ends it) does not count.
+	if (observed.settled) {
+		return null;
+	}
+	if (observed.status === null) {
+		return { reason: "no exit status from the host supervisor" };
+	}
+	if (observed.status.signal) {
+		return {
+			reason: "host killed by a signal",
+			detail: { signal: observed.status.signal },
+		};
+	}
+	if (observed.status.exit_code !== 0) {
+		return {
+			reason: "host exited non-zero",
+			detail: { exit_code: observed.status.exit_code },
 		};
 	}
 	return null;

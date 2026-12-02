@@ -11,8 +11,13 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { resolveHost, runControls } from "../lib/bridge.mjs";
-import { CSP_HEADERS, startSiteServer } from "../lib/browser.mjs";
+import {
+	abnormal,
+	resolveHost,
+	runBrowser,
+	runControls,
+} from "../lib/bridge.mjs";
+import { CSP_HEADERS, startSiteServer, writePage } from "../lib/browser.mjs";
 import { CONTROL_EXPECTATIONS } from "../lib/controls.mjs";
 import { CLASSIFIER_PHRASES } from "../lib/stderr.mjs";
 import { message, record } from "./lines.mjs";
@@ -639,4 +644,138 @@ test("the facts record the command each browser run started", {
 		assert.ok(argv.some((a) => a.startsWith("--user-data-dir=")));
 		assert.equal(argv.at(-1), "about:blank");
 	}
+});
+
+// pageSite writes one page per entry of sources under workDir/site/<path>.
+function pageSite(t, sources) {
+	const work = fs.mkdtempSync(path.join(os.tmpdir(), "js-host-pages-"));
+	t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+	const site = path.join(work, "site");
+	fs.mkdirSync(site);
+	const pages = sources.map((source, index) => {
+		const nonce = `${index}`.padStart(32, "0");
+		const dir = sources.length === 1 ? site : path.join(site, `p${index}`);
+		fs.mkdirSync(dir, { recursive: true });
+		writePage(dir, "page.mjs", nonce);
+		fs.writeFileSync(path.join(dir, "page.mjs"), source(nonce));
+		return { path: sources.length === 1 ? "" : `p${index}`, nonce };
+	});
+	return { work, pages };
+}
+
+const report = (nonce) =>
+	`globalThis.__jsHost("JSHOST:${nonce}:" + JSON.stringify({ ok: true }));`;
+
+test("a result shortly before the result deadline is answered, however the page ends", {
+	skip: SKIP,
+}, async (t) => {
+	const host = resolveHost("browser-strict-csp", { browser: BROWSER });
+	const deadline = 4000;
+	// The page answers 80 ms before the result deadline (the run's deadline
+	// minus the 250 ms settle window) and then never yields again, so closing
+	// it is slow; the answer must stand, not turn into a timeout.
+	const target = Date.now() + deadline - 250 - 80;
+	const { work, pages } = pageSite(t, [
+		(nonce) =>
+			`const target = ${target};\nwhile (Date.now() < target) {}\n${report(nonce)}\nfor (;;) {}\n`,
+	]);
+	const [observed] = await runBrowser(host, work, pages, deadline);
+	assert.equal(observed.timedOut, false);
+	assert.equal(observed.results.length, 1);
+	assert.equal(abnormal(observed), null);
+});
+
+test("a page that finished is not timed out when a later page times out", {
+	skip: SKIP,
+}, async (t) => {
+	const host = resolveHost("browser-strict-csp", { browser: BROWSER });
+	const { work, pages } = pageSite(t, [
+		(nonce) => `${report(nonce)}\n`,
+		() => "// never reports\n",
+	]);
+	const [first, second] = await runBrowser(host, work, pages, 3000);
+	assert.equal(first.timedOut, false);
+	assert.equal(first.results.length, 1);
+	assert.equal(abnormal(first), null);
+	assert.equal(second.timedOut, true);
+	assert.equal(abnormal(second).reason, "deadline exceeded");
+});
+
+test("a policy violation inside a subject's worker is recorded", {
+	skip: SKIP,
+}, (t) => {
+	const dir = tempSubject(
+		t,
+		"worker-eval",
+		`${describeFor("worker-eval")}export async function projectJcs() {
+	const worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+	const reply = await new Promise((resolve) => { worker.onmessage = (e) => resolve(e.data); });
+	return { ok: true, bytes: new TextEncoder().encode(JSON.stringify(reply)) };
+}
+`,
+	);
+	fs.writeFileSync(
+		path.join(dir, "worker.mjs"),
+		`let reply; try { reply = (0, eval)("1 + 1"); } catch (e) { reply = e.name; } postMessage(reply);\n`,
+	);
+	const r = drive(browserArgs(dir, "browser-strict-csp"), request("[1]"));
+	assert.equal(r.code, 0, r.stderr);
+	assert.equal(JSON.parse(r.stdout).error_code, "policy_violation");
+	const violations = JSON.parse(
+		message(r.stderr, "policy violation during the case").detail.violations,
+	);
+	assert.deepEqual(
+		violations.map((v) => [v.directive, v.type]),
+		[["script-src", "kEvalViolation"]],
+	);
+});
+
+test("an uncaught exception inside a subject's worker makes the case abnormal", {
+	skip: SKIP,
+}, (t) => {
+	const dir = tempSubject(
+		t,
+		"worker-throw",
+		`${describeFor("worker-throw")}export async function projectJcs() {
+	const worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+	await new Promise((resolve) => { worker.onerror = () => resolve(); setTimeout(resolve, 500); });
+	return { ok: true, bytes: new Uint8Array([49]) };
+}
+`,
+	);
+	fs.writeFileSync(
+		path.join(dir, "worker.mjs"),
+		`throw new Error("worker failure");\n`,
+	);
+	const r = drive(browserArgs(dir, "browser-strict-csp"), request("[1]"));
+	assert.equal(r.stdout, "");
+	assert.equal(r.code, 3, r.stderr);
+	assert.equal(
+		message(r.stderr, "host terminated abnormally").text,
+		"host terminated abnormally: uncaught exception in the page",
+	);
+});
+
+test("abnormal() names the most specific reason first", () => {
+	assert.equal(
+		abnormal({ status: null, incomplete: true }).reason,
+		"the browser ended before the page finished",
+	);
+	assert.equal(
+		abnormal({
+			status: { exit_code: 0, signal: null },
+			timedOut: true,
+			incomplete: true,
+		}).reason,
+		"deadline exceeded",
+	);
+	assert.equal(abnormal({ status: null, settled: true }), null);
+	assert.equal(
+		abnormal({ status: null }).reason,
+		"no exit status from the host supervisor",
+	);
+	assert.equal(
+		abnormal({ status: { exit_code: 0, signal: null }, crashed: true }).reason,
+		"the page crashed",
+	);
 });
