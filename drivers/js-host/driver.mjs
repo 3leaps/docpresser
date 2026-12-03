@@ -105,6 +105,10 @@ function parseArgs(argv) {
 }
 
 async function main() {
+	// Host supervision relies on POSIX process groups.
+	if (process.platform === "win32") {
+		throw new BridgeError("js-host does not run on Windows", 2);
+	}
 	const opts = parseArgs(process.argv.slice(2));
 	const host = resolveHost(opts.env, {
 		browser: opts.browser,

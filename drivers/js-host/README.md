@@ -11,6 +11,9 @@ node drivers/js-host/driver.mjs --subject <name|/absolute/dir> --env <environmen
     [--packages </absolute/dir/of/package/archives>]
 ```
 
+The driver runs on macOS and Linux. Host supervision relies on POSIX process
+groups, so on Windows the driver refuses to start (exit 2).
+
 `--subject` is the name of a bundled subject under `subjects/`, or an
 absolute path to a subject adapter directory. A relative path is refused,
 because `docpresser run` starts the driver in a scratch directory.

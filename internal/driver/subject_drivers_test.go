@@ -53,6 +53,17 @@ func toolOrSkip(t *testing.T, name string) string {
 	return name
 }
 
+// jsHostNodeOrSkip skips on Windows, where the js-host driver refuses to run
+// (its host supervision relies on POSIX process groups), and otherwise returns
+// node as toolOrSkip does.
+func jsHostNodeOrSkip(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the js-host driver does not run on Windows")
+	}
+	return toolOrSkip(t, "node")
+}
+
 // specOf joins a subject specification. NewClient splits the command on
 // whitespace, so a field containing whitespace cannot be expressed.
 func specOf(t *testing.T, name string, fields ...string) string {
@@ -135,7 +146,7 @@ func subjectDrivers() []subjectDriver {
 			return specOf(t, "node-yaml", toolOrSkip(t, "node"), filepath.Join(root, "drivers", "node-yaml", "driver.mjs"))
 		}},
 		{name: "js-host", spec: func(t *testing.T, root string) string {
-			return specOf(t, "js-host", toolOrSkip(t, "node"), filepath.Join(root, "drivers", "js-host", "driver.mjs"),
+			return specOf(t, "js-host", jsHostNodeOrSkip(t), filepath.Join(root, "drivers", "js-host", "driver.mjs"),
 				"--subject", "baseline-jcs", "--env", "node")
 		}},
 	}
@@ -228,7 +239,7 @@ func TestUnsupportedCheckRejectsInvalidPhases(t *testing.T) {
 // same client and containment path as docpresser run. Each must be recorded as
 // a crash, never as oom_killed.
 func TestJSHostSubjectCannotSelectOOM(t *testing.T) {
-	node := toolOrSkip(t, "node")
+	node := jsHostNodeOrSkip(t)
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -332,7 +343,7 @@ func TestJSHostBrowserThroughContainment(t *testing.T) {
 	if browser == "" {
 		t.Skip("set JS_HOST_TEST_BROWSER to the pinned chrome-headless-shell binary")
 	}
-	node := toolOrSkip(t, "node")
+	node := jsHostNodeOrSkip(t)
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -381,7 +392,7 @@ func TestJSHostWorkerdThroughContainment(t *testing.T) {
 	if workerd == "" {
 		t.Skip("set JS_HOST_TEST_WORKERD to the pinned workerd binary")
 	}
-	node := toolOrSkip(t, "node")
+	node := jsHostNodeOrSkip(t)
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
