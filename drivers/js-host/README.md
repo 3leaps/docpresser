@@ -219,14 +219,9 @@ as the bridge computed it, its file count and the declared `source`.
   `JSON.parse`. It shows that an environment runs plain ES modules. It is not
   a conformance target; its entry module lists what it does and does not
   check.
-- `subjects/canonprims-ts/` runs the canonprims TypeScript package built
-  without WebAssembly (`project_jcs`). The archive is built from the head of
-  [canonprims pull request 26](https://github.com/3leaps/canonprims/pull/26),
-  commit `6e08850`, before release. **Before this subject is published it
-  must be retargeted to the released `@3leaps/canonprims` 0.2.0 from npm:
-  its version and `dist.integrity` in `subject.json`, and the version in
-  `entry.mjs`.** Request profiles map to canonprims limits; refusal codes
-  pass through.
+- `subjects/canonprims-ts/` runs `@3leaps/canonprims` 0.2.0 from npm, the
+  pure TypeScript package (`project_jcs`). Request profiles map to
+  canonprims limits; refusal codes pass through.
 - `subjects/yamlprims-ts/` runs `@3leaps/yamlprims` 0.3.1 from npm. The
   package compiles WebAssembly when it is imported, so environments that
   refuse WebAssembly compilation refuse or fail its load.

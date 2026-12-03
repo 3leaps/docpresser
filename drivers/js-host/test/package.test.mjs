@@ -623,7 +623,7 @@ test("canonprims-ts loads from its archive and answers", {
 	assert.equal(hs.code, 0, hs.stderr);
 	const facts = record(hs.stderr, "js-host-facts: ");
 	assert.equal(facts.load.outcome, "loaded");
-	assert.equal(JSON.parse(hs.stdout).subject_version, "0.1.5+pr26.6e08850");
+	assert.equal(JSON.parse(hs.stdout).subject_version, "0.2.0");
 	for (const c of CANONPRIMS_CASES) {
 		const r = drive(base, request(c.input, { profile: c.profile }));
 		assert.equal(r.code, 0, r.stderr);

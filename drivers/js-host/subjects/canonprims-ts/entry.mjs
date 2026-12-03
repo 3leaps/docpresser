@@ -1,5 +1,5 @@
-// canonprims-ts: the canonprims TypeScript package built without WebAssembly
-// (pure TypeScript), run as a js-host subject.
+// canonprims-ts: @3leaps/canonprims, the pure TypeScript package (no
+// WebAssembly), run as a js-host subject.
 //
 // The package is not bundled here: subject.json names its archive and digest,
 // and the bridge extracts it to ./package for each case. This adapter only
@@ -13,10 +13,6 @@ import {
 } from "./package/dist/index.js";
 
 const ID = "canonprims-ts";
-// The source the archive was built from: the head of canonprims pull request
-// 26 (6e08850), before release.
-const BUILD = "pr26.6e08850";
-
 // Request profile -> limit overrides. "" (no profile) and canonprims-jcs use
 // the canonprims defaults; the others override one limit each.
 const PROFILES = {
@@ -36,7 +32,7 @@ const PROFILES = {
 const LIMIT_OF_CODE = { too_deep: "max_depth" };
 
 export function describe() {
-	return { id: ID, version: `${PACKAGE_VERSION}+${BUILD}` };
+	return { id: ID, version: PACKAGE_VERSION };
 }
 
 export function projectJcs(input, options) {
