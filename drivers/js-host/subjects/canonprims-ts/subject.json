@@ -1,0 +1,69 @@
+{
+  "id": "canonprims-ts",
+  "version": "0.2.0",
+  "entry": "entry.mjs",
+  "formats": [
+    "json"
+  ],
+  "operations": [
+    "project_jcs"
+  ],
+  "profiles": [
+    "canonprims-jcs",
+    "canonprims-jcs-bytes2",
+    "canonprims-jcs-bytes4",
+    "canonprims-jcs-depth0",
+    "canonprims-jcs-depth1",
+    "canonprims-jcs-members0",
+    "canonprims-jcs-members2",
+    "canonprims-jcs-string3"
+  ],
+  "package": {
+    "file": "canonprims-0.2.0.tgz",
+    "sha256": "f5a6b549cf686ae88bf8c281fc15c20061a2db1ecd6a689adb6171cc670604b9",
+    "source": {
+      "name": "@3leaps/canonprims",
+      "version": "0.2.0",
+      "registry": "https://registry.npmjs.org/",
+      "integrity": "sha512-U0O68t/PydQy5PqA2pDGir4U5/Dnoo7K+fBJeOp4aYWuYHYDfpo/YQSMOdxnXzsdtWRfiCdTTq4iWMVA7NRMpQ=="
+    }
+  },
+  "codes": {
+    "too_large": {
+      "phase": "limit",
+      "kind": "too_large"
+    },
+    "invalid_utf8": {
+      "phase": "input",
+      "kind": "invalid_utf8"
+    },
+    "invalid_json": {
+      "phase": "syntax",
+      "kind": "invalid_json"
+    },
+    "lone_surrogate": {
+      "phase": "value",
+      "kind": "lone_surrogate"
+    },
+    "noncharacter": {
+      "phase": "value",
+      "kind": "noncharacter"
+    },
+    "duplicate_member": {
+      "phase": "structure",
+      "kind": "duplicate_member"
+    },
+    "non_finite_number": {
+      "phase": "value",
+      "kind": "non_finite_number"
+    },
+    "integer_outside_binary64": {
+      "phase": "value",
+      "kind": "integer_outside_binary64"
+    },
+    "too_deep": {
+      "phase": "limit",
+      "kind": "too_deep"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+# workerd builds used by the js-host edge-isolate environment, one line per
+# platform: <sha256>  <version>/<platform>/workerd-<platform>-<version>.tgz.
+# Each archive is the npm package @cloudflare/workerd-<platform> at that
+# version, from registry.npmjs.org; the binary is package/bin/workerd.
+#
+# At pinning time each archive's sha512 matched the registry's integrity
+# value, and `npm audit signatures` verified the registry signature and the
+# SLSA provenance attestation for both packages (source github.com/cloudflare/workerd,
+# workflow .github/workflows/release.yml on refs/heads/main, GitHub-hosted
+# runner). The digests below are the SHA-256 of those verified archives.
+#
+# Version 1.20261123.1 (the binary reports "workerd 2026-11-23"), published
+# 2026-11-23.
+175725de13af00287b9d7d247d237f3a3ed14678b2237b9a2ef5abeefeff07c9  1.20261123.1/darwin-arm64/workerd-darwin-arm64-1.20261123.1.tgz
+dc27d0796a39a0636765c510b8971e20f5d283c6aa215d357f1f4ff0c23edb68  1.20261123.1/linux-64/workerd-linux-64-1.20261123.1.tgz

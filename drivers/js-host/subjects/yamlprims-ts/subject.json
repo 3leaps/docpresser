@@ -1,0 +1,127 @@
+{
+  "id": "yamlprims-ts",
+  "version": "0.3.1",
+  "entry": "entry.mjs",
+  "formats": [
+    "yaml"
+  ],
+  "operations": [
+    "load_value",
+    "project_ijson"
+  ],
+  "profiles": {
+    "load_value": [
+      "yamlprims-core",
+      "yaml-core",
+      "yamlprims-core-stream",
+      "yamlprims-core-merge-apply",
+      "yamlprims-core-merge-as-key",
+      "yamlprims-core-limits"
+    ],
+    "project_ijson": [
+      "yamlprims-core",
+      "yamlprims-core-merge-apply",
+      "yamlprims-core-limits"
+    ]
+  },
+  "package": {
+    "file": "yamlprims-0.3.1.tgz",
+    "sha256": "a15348b5c403ccf6f171cd404bdc38bc161a305fdace27b586f53a6291e14971",
+    "source": {
+      "name": "@3leaps/yamlprims",
+      "version": "0.3.1",
+      "registry": "https://registry.npmjs.org/",
+      "integrity": "sha512-bz3BqTKrfgZEwKAHOBGYC2zr8/nJi4/0scXnHD0sTUCgbx+BdWRTidjdndNHCJ/9f91inbUjJJX/TdYxnqUkBw=="
+    }
+  },
+  "codes": {
+    "invalid_utf8": {
+      "phase": "input",
+      "kind": "invalid_utf8"
+    },
+    "limit_exceeded.max_input_bytes": {
+      "phase": "input",
+      "kind": "limit_exceeded"
+    },
+    "syntax": {
+      "phase": "syntax",
+      "kind": "syntax"
+    },
+    "unsupported_yaml_version": {
+      "phase": "value",
+      "kind": "unsupported_yaml_version"
+    },
+    "limit_exceeded": {
+      "phase": "limit",
+      "kind": "limit_exceeded"
+    },
+    "output_limit_exceeded": {
+      "phase": "limit",
+      "kind": "output_limit_exceeded"
+    },
+    "duplicate_key": {
+      "phase": "structure",
+      "kind": "duplicate_key"
+    },
+    "invalid_key": {
+      "phase": "structure",
+      "kind": "invalid_key"
+    },
+    "unknown_anchor": {
+      "phase": "structure",
+      "kind": "unknown_anchor"
+    },
+    "recursive_alias": {
+      "phase": "structure",
+      "kind": "recursive_alias"
+    },
+    "merge_rejected": {
+      "phase": "structure",
+      "kind": "merge_rejected"
+    },
+    "merge_source": {
+      "phase": "structure",
+      "kind": "merge_source"
+    },
+    "multiple_documents": {
+      "phase": "structure",
+      "kind": "multiple_documents"
+    },
+    "unknown_tag": {
+      "phase": "value",
+      "kind": "unknown_tag"
+    },
+    "tag_kind_mismatch": {
+      "phase": "value",
+      "kind": "tag_kind_mismatch"
+    },
+    "tag_value_mismatch": {
+      "phase": "value",
+      "kind": "tag_value_mismatch"
+    },
+    "integer_out_of_range": {
+      "phase": "value",
+      "kind": "integer_out_of_range"
+    },
+    "float_out_of_range": {
+      "phase": "value",
+      "kind": "float_out_of_range"
+    },
+    "type.empty_stream": {
+      "phase": "structure",
+      "kind": "type"
+    },
+    "type.non_string_key": {
+      "phase": "value",
+      "kind": "type"
+    },
+    "type.noncharacter": {
+      "phase": "value",
+      "kind": "type"
+    },
+    "type": {
+      "phase": "value",
+      "kind": "type"
+    }
+  }
+}

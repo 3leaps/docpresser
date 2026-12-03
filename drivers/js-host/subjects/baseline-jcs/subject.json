@@ -1,0 +1,40 @@
+{
+  "id": "baseline-jcs",
+  "version": "0.1.0",
+  "entry": "entry.mjs",
+  "formats": [
+    "json"
+  ],
+  "operations": [
+    "project_jcs"
+  ],
+  "checks": [
+    "invalid_utf8",
+    "invalid_json",
+    "lone_surrogate",
+    "noncharacter",
+    "non_finite_number"
+  ],
+  "codes": {
+    "invalid_utf8": {
+      "phase": "input",
+      "kind": "invalid_utf8"
+    },
+    "invalid_json": {
+      "phase": "syntax",
+      "kind": "invalid_json"
+    },
+    "lone_surrogate": {
+      "phase": "value",
+      "kind": "lone_surrogate"
+    },
+    "noncharacter": {
+      "phase": "value",
+      "kind": "noncharacter"
+    },
+    "non_finite_number": {
+      "phase": "value",
+      "kind": "non_finite_number"
+    }
+  }
+}

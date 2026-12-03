@@ -1,0 +1,11 @@
+{
+  "name": "@3leaps/docpresser-driver-js-host",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone docpresser subject driver that runs pure ES-module subjects under node, deno, bun, a pinned headless browser with a strict or wasm-permitting Content-Security-Policy, or a pinned workerd edge isolate",
+  "license": "MIT OR Apache-2.0",
+  "scripts": {
+    "test": "node --test test/bridge.test.mjs test/hardening.test.mjs test/browser.test.mjs test/edge.test.mjs test/package.test.mjs; status=$?; bash browser/fetch-chrome-headless-shell.test.sh || status=1; bash workerd/fetch-workerd.test.sh || status=1; node test/check-no-supervisors.mjs || status=1; exit $status"
+  }
+}

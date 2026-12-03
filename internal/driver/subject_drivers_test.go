@@ -11,9 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/3leaps/docpresser/internal/model"
 	v0 "github.com/3leaps/docpresser/schemas/docpresser/v0"
@@ -48,6 +51,17 @@ func toolOrSkip(t *testing.T, name string) string {
 		setupUnavailable(t, "%s not found: %v", name, err)
 	}
 	return name
+}
+
+// jsHostNodeOrSkip skips on Windows, where the js-host driver refuses to run
+// (its host supervision relies on POSIX process groups), and otherwise returns
+// node as toolOrSkip does.
+func jsHostNodeOrSkip(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the js-host driver does not run on Windows")
+	}
+	return toolOrSkip(t, "node")
 }
 
 // specOf joins a subject specification. NewClient splits the command on
@@ -131,6 +145,10 @@ func subjectDrivers() []subjectDriver {
 		{name: "node-yaml", spec: func(t *testing.T, root string) string {
 			return specOf(t, "node-yaml", toolOrSkip(t, "node"), filepath.Join(root, "drivers", "node-yaml", "driver.mjs"))
 		}},
+		{name: "js-host", spec: func(t *testing.T, root string) string {
+			return specOf(t, "js-host", jsHostNodeOrSkip(t), filepath.Join(root, "drivers", "js-host", "driver.mjs"),
+				"--subject", "baseline-jcs", "--env", "node")
+		}},
 	}
 }
 
@@ -213,5 +231,199 @@ func TestUnsupportedCheckRejectsInvalidPhases(t *testing.T) {
 				t.Fatalf("checkUnsupported(%s) = %v, want an observation schema rejection", mode, err)
 			}
 		})
+	}
+}
+
+// TestJSHostSubjectCannotSelectOOM runs js-host subjects that print the
+// phrases containment reads as an out-of-memory kill, or exit 137, through the
+// same client and containment path as docpresser run. Each must be recorded as
+// a crash, never as oom_killed.
+func TestJSHostSubjectCannotSelectOOM(t *testing.T) {
+	node := jsHostNodeOrSkip(t)
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	describe := `export function describe() { return { id: "oom-probe", version: "1.0.0" }; }` + "\n"
+	bodies := map[string]string{
+		"thrown out of memory":          `export function projectJcs() { throw new Error("out of memory"); }`,
+		"thrown MemoryError":            `export function projectJcs() { const e = new Error("x"); e.name = "MemoryError"; throw e; }`,
+		"stderr Cannot allocate memory": `export function projectJcs() { console.error("Cannot allocate memory"); process.exit(1); }`,
+		"unmapped code out of memory":   `export function projectJcs() { return { ok: false, code: "out of memory" }; }`,
+		// Base64 of these bytes spells "memoryerror"; the driver must not.
+		"thrown base64 speller": `export function projectJcs() { throw new Error("\u0002a&9\u0016\u001eE\u001a+"); }`,
+		"exit 137":              `export function projectJcs() { process.exit(137); }`,
+	}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "entry.mjs"), []byte(describe+body+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			manifest := `{"id":"oom-probe","version":"1.0.0","entry":"entry.mjs","formats":["json"],"operations":["project_jcs"],"codes":{}}`
+			if err := os.WriteFile(filepath.Join(dir, "subject.json"), []byte(manifest), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			spec := specOf(t, "js-host", node, filepath.Join(root, "drivers", "js-host", "driver.mjs"),
+				"--subject", dir, "--env", "node")
+			client, err := NewClient(spec, "target")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := client.Handshake(context.Background()); err != nil {
+				t.Fatalf("handshake: %v", err)
+			}
+			raw := []byte("[1]")
+			sum := sha256.Sum256(raw)
+			pc := model.PackCase{
+				CaseID:      "oom." + name,
+				Format:      "json",
+				Axis:        "correctness",
+				Operation:   "project_jcs",
+				InputPath:   "inputs/json/oom.json",
+				InputSHA256: hex.EncodeToString(sum[:]),
+				InputBytes:  int64(len(raw)),
+			}
+			obs, err := client.ExecuteCase(context.Background(), pc, raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if obs.Status != "crash_signal" {
+				t.Fatalf("status %q (exit %d, signal %q), want crash_signal", obs.Status, obs.ExitCode, obs.Signal)
+			}
+			if obs.ExitCode != 3 {
+				t.Fatalf("exit code %d, want the driver's crash exit 3", obs.ExitCode)
+			}
+		})
+	}
+}
+
+// TestJSHostClassifierPhrasesMatchContainment keeps the js-host driver's list
+// of stderr phrases (the ones its writer must never emit) identical to the
+// phrases containment reads as an out-of-memory kill.
+func TestJSHostClassifierPhrasesMatchContainment(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goSource, err := os.ReadFile(filepath.Join(root, "internal", "containment", "containment.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var containment []string
+	for _, m := range regexp.MustCompile(`strings\.Contains\(stderrStr, "([^"]+)"\)`).FindAllStringSubmatch(string(goSource), -1) {
+		containment = append(containment, m[1])
+	}
+	jsSource, err := os.ReadFile(filepath.Join(root, "drivers", "js-host", "lib", "stderr.mjs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := regexp.MustCompile(`(?s)CLASSIFIER_PHRASES = \[(.*?)\];`).FindStringSubmatch(string(jsSource))
+	if block == nil {
+		t.Fatal("CLASSIFIER_PHRASES not found in drivers/js-host/lib/stderr.mjs")
+	}
+	var driver []string
+	for _, m := range regexp.MustCompile(`"([^"]+)"`).FindAllStringSubmatch(block[1], -1) {
+		driver = append(driver, m[1])
+	}
+	sort.Strings(containment)
+	sort.Strings(driver)
+	if len(containment) == 0 || strings.Join(containment, "\n") != strings.Join(driver, "\n") {
+		t.Fatalf("js-host phrases %q, containment phrases %q", driver, containment)
+	}
+}
+
+// TestJSHostBrowserThroughContainment runs the js-host browser environments
+// through the same client and containment path as docpresser run: the
+// handshake must succeed and a case must be answered, not classified as a
+// timeout, crash or memory kill. It needs the pinned chrome-headless-shell in
+// JS_HOST_TEST_BROWSER.
+func TestJSHostBrowserThroughContainment(t *testing.T) {
+	browser := os.Getenv("JS_HOST_TEST_BROWSER")
+	if browser == "" {
+		t.Skip("set JS_HOST_TEST_BROWSER to the pinned chrome-headless-shell binary")
+	}
+	node := jsHostNodeOrSkip(t)
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, env := range []string{"browser-strict-csp", "browser-csp-wasm"} {
+		t.Run(env, func(t *testing.T) {
+			spec := specOf(t, "js-host", node, filepath.Join(root, "drivers", "js-host", "driver.mjs"),
+				"--subject", "baseline-jcs", "--env", env, "--browser", browser)
+			client, err := NewClient(spec, "target")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := client.Handshake(context.Background()); err != nil {
+				t.Fatalf("handshake: %v", err)
+			}
+			raw := []byte(`{"b":1,"a":2}`)
+			sum := sha256.Sum256(raw)
+			pc := model.PackCase{
+				CaseID:      "browser." + env,
+				Format:      "json",
+				Axis:        "correctness",
+				Operation:   "project_jcs",
+				InputPath:   "inputs/json/browser.json",
+				InputSHA256: hex.EncodeToString(sum[:]),
+				InputBytes:  int64(len(raw)),
+			}
+			obs, err := client.ExecuteCase(context.Background(), pc, raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if obs.Status != "ok" || obs.CanonicalValue != `{"a":2,"b":1}` {
+				t.Fatalf("status %q canonical %q (exit %d, signal %q, peak RSS %d)", obs.Status, obs.CanonicalValue, obs.ExitCode, obs.Signal, obs.PeakRSSBytes)
+			}
+			t.Logf("peak RSS %d bytes, duration %d ns", obs.PeakRSSBytes, obs.DurationNs)
+		})
+	}
+}
+
+// TestJSHostWorkerdThroughContainment runs the js-host edge-isolate
+// environment through the same client and containment path as docpresser
+// run: the handshake must succeed within the coordinator's handshake timeout
+// and a case must be answered. It needs the pinned workerd in
+// JS_HOST_TEST_WORKERD.
+func TestJSHostWorkerdThroughContainment(t *testing.T) {
+	workerd := os.Getenv("JS_HOST_TEST_WORKERD")
+	if workerd == "" {
+		t.Skip("set JS_HOST_TEST_WORKERD to the pinned workerd binary")
+	}
+	node := jsHostNodeOrSkip(t)
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := specOf(t, "js-host", node, filepath.Join(root, "drivers", "js-host", "driver.mjs"),
+		"--subject", "baseline-jcs", "--env", "edge-isolate", "--workerd", workerd)
+	client, err := NewClient(spec, "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if err := client.Handshake(context.Background()); err != nil {
+		t.Fatalf("handshake: %v", err)
+	}
+	t.Logf("handshake took %s (coordinator timeout %s)", time.Since(started), handshakeTimeout)
+	raw := []byte(`{"b":1,"a":2}`)
+	sum := sha256.Sum256(raw)
+	pc := model.PackCase{
+		CaseID:      "edge.baseline",
+		Format:      "json",
+		Axis:        "correctness",
+		Operation:   "project_jcs",
+		InputPath:   "inputs/json/edge.json",
+		InputSHA256: hex.EncodeToString(sum[:]),
+		InputBytes:  int64(len(raw)),
+	}
+	obs, err := client.ExecuteCase(context.Background(), pc, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obs.Status != "ok" || obs.CanonicalValue != `{"a":2,"b":1}` {
+		t.Fatalf("status %q canonical %q (exit %d, signal %q)", obs.Status, obs.CanonicalValue, obs.ExitCode, obs.Signal)
 	}
 }
