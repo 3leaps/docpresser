@@ -8,6 +8,7 @@
 - The unused `package`, `package-sign`, `release-verify-keys` and `verify-release-key` targets and their packaging and key-export scripts are removed. Releases remain source-only signed tags.
 - `scripts/release-guard-tag-version.sh` checks the release tag input before it runs any git command, so a generic `RELEASE_TAG` is refused even outside a repository.
 - A `Verify release tag` workflow re-checks each pushed version tag. It binds to the tag object named by the push event, installs Decernor from a digest pinned in `config/release/decernor-ci-sha256.txt`, verifies the tag against the pin in its tagged commit, and requires GitHub to report the tag verified. It refuses a generic `RELEASE_TAG`.
+- docpresser hashes a driver's command and file arguments in chunks when it records the driver digest, instead of reading each file whole. On Linux a driver's recorded peak memory includes docpresser's own peak, so reading a large driver binary such as Node (over 100 MB) could make later drivers in the same process appear to exceed their memory limit and be recorded as out-of-memory kills. The digest is unchanged.
 
 ## [0.2.4] - 2026-11-22
 
