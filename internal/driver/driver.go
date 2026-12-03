@@ -6,10 +6,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"os/exec"
@@ -389,17 +391,39 @@ func computeDriverDigest(cmdPath string, args []string) string {
 	if p, err := exec.LookPath(cmdPath); err == nil {
 		resolved = p
 	}
-	if data, err := os.ReadFile(resolved); err == nil {
-		_, _ = h.Write(data)
-	} else {
+	if !hashFileInto(h, resolved) {
 		_, _ = h.Write([]byte(resolved))
 	}
 	for _, a := range args {
 		_, _ = h.Write([]byte{0})
 		_, _ = h.Write([]byte(a))
-		if data, err := os.ReadFile(a); err == nil {
-			_, _ = h.Write(data)
-		}
+		hashFileInto(h, a)
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// hashFileInto streams the contents of path into h and reports whether the
+// whole file was read. On any error h is restored to its state before the
+// call, so the digest is the same as hashing the file read whole.
+//
+// The file is never read whole: a driver command such as the Node binary is
+// over 100 MB, and on Linux every driver's recorded peak memory includes the
+// peak memory of docpresser itself.
+func hashFileInto(h hash.Hash, path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	state, err := h.(encoding.BinaryMarshaler).MarshalBinary()
+	if err != nil {
+		return false
+	}
+	if _, err := io.Copy(h, f); err != nil {
+		if rerr := h.(encoding.BinaryUnmarshaler).UnmarshalBinary(state); rerr != nil {
+			panic("driver digest: restore hash state: " + rerr.Error())
+		}
+		return false
+	}
+	return true
 }
