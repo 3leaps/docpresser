@@ -140,6 +140,24 @@ function sha256Hex(data) {
 	return crypto.createHash("sha256").update(data).digest("hex");
 }
 
+// Hashes a file in fixed-size chunks. A host binary can be larger than the
+// memory containment allows the driver during the handshake (the official
+// Linux node binary is about 120 MB), so it is never read whole.
+function sha256File(file) {
+	const hash = crypto.createHash("sha256");
+	const fd = fs.openSync(file, "r");
+	try {
+		const chunk = Buffer.allocUnsafe(1 << 20);
+		let n;
+		while ((n = fs.readSync(fd, chunk, 0, chunk.length, null)) > 0) {
+			hash.update(chunk.subarray(0, n));
+		}
+	} finally {
+		fs.closeSync(fd);
+	}
+	return hash.digest("hex");
+}
+
 // Process groups of supervisors still running. They are killed when the
 // driver exits or is asked to terminate, so no host outlives the driver.
 const liveGroups = new Set();
@@ -1642,7 +1660,7 @@ export async function handshake(subject, host, controlSet = {}) {
 		host: {
 			binary: { value: host.binary, provenance: "bridge-observed" },
 			binary_sha256: {
-				value: sha256Hex(fs.readFileSync(host.binary)),
+				value: sha256File(host.binary),
 				provenance: "bridge-observed",
 			},
 			env_keys: {
