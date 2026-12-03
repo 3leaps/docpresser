@@ -58,7 +58,7 @@ func TestWave1Profiles_EndToEndQualification(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(corpusDir, "fixtures", "yaml", "simple.yaml"), fixture, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		caseLine := fmt.Sprintf(`{"id":"yaml.smoke.simple","format":"yaml","category":"scalar-resolution","execution":{"tier":"smoke","hazards":[]},"input":{"path":"fixtures/yaml/simple.yaml","bytes":%d,"sha256":%q},"expectations":{"value":[{"profile":"yamlprims-core","profile_revision":3,"documents":[{"entries":[[{"t":"str","v":"a"},{"t":"int","v":"1"}],[{"t":"str","v":"b"},{"t":"str","v":"hello"}]],"t":"map"}]}]},"review":{"rationale":"Smoke conformance fixture"}}`+"\n",
+		caseLine := fmt.Sprintf(`{"schema_version":"case/v1","id":"yaml.smoke.simple","format":"yaml","category":"scalar-resolution","execution":{"tier":"smoke","hazards":[]},"input":{"path":"fixtures/yaml/simple.yaml","bytes":%d,"sha256":%q},"expectations":{"value":[{"profile":"yamlprims-core","profile_revision":3,"documents":[{"entries":[[{"t":"str","v":"a"},{"t":"int","v":"1"}],[{"t":"str","v":"b"},{"t":"str","v":"hello"}]],"t":"map"}]}]},"review":{"rationale":"Smoke conformance fixture"}}`+"\n",
 			len(fixture), hex.EncodeToString(fixtureSum[:]))
 		if err := os.WriteFile(filepath.Join(corpusDir, "manifests", "cases.jsonl"), []byte(caseLine), 0o600); err != nil {
 			t.Fatal(err)

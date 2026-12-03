@@ -493,6 +493,17 @@ func appendStructcorpusLines(
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
+		env, err := readRecordEnvelope(line)
+		if err != nil {
+			return fmt.Errorf("structcorpus line %d: %w", i+1, err)
+		}
+		bind, err := selectStructcorpusRecord(env)
+		if err != nil {
+			return fmt.Errorf("structcorpus line %d: %w", i+1, err)
+		}
+		if !bind {
+			continue
+		}
 		var rec structcorpusRecord
 		if err := json.Unmarshal(line, &rec); err != nil {
 			return fmt.Errorf("parse structcorpus line %d: %w", i+1, err)
@@ -515,6 +526,106 @@ func appendStructcorpusLines(
 		*cases = append(*cases, pc)
 	}
 	return nil
+}
+
+// boundFormat is the one structcorpus format a pack binds. The corpus case
+// index and the hydrated manifest hold every registered format; records of
+// other formats are skipped, never read as YAML.
+const boundFormat = "yaml"
+
+// structcorpusCaseVersion is the record version this binder reads for
+// boundFormat. Any other version of a YAML record fails the bind.
+const structcorpusCaseVersion = "case/v1"
+
+// recordEnvelope holds the members that decide whether a record is bound.
+type recordEnvelope struct {
+	ID            string
+	Format        string
+	SchemaVersion string
+}
+
+// envelopeKeys are the selection members, read by exact key. A top-level key
+// that equals one of them ignoring case, but not exactly, or a repeated
+// selection key, fails the read: encoding/json matches struct fields
+// case-insensitively and keeps the last duplicate, so either could otherwise
+// override the value that was checked.
+var envelopeKeys = []string{"format", "schema_version", "id"}
+
+// readRecordEnvelope reads only the selection members of one JSON record,
+// without decoding the rest of it, so a record of another format is never
+// shaped against the YAML record type.
+func readRecordEnvelope(line []byte) (recordEnvelope, error) {
+	var env recordEnvelope
+	if !json.Valid(line) {
+		return env, fmt.Errorf("record is not one valid JSON value")
+	}
+	dec := json.NewDecoder(bytes.NewReader(line))
+	tok, err := dec.Token()
+	if err != nil {
+		return env, fmt.Errorf("parse record: %w", err)
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return env, fmt.Errorf("record is not a JSON object")
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return env, fmt.Errorf("parse record: %w", err)
+		}
+		key, _ := keyTok.(string)
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return env, fmt.Errorf("parse record member %q: %w", key, err)
+		}
+		for _, want := range envelopeKeys {
+			if !strings.EqualFold(key, want) {
+				continue
+			}
+			if key != want {
+				return env, fmt.Errorf("record member %q differs from %q only in case", key, want)
+			}
+			if seen[want] {
+				return env, fmt.Errorf("record member %q is repeated", want)
+			}
+			seen[want] = true
+			var v string
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return env, fmt.Errorf("record member %q must be a string", want)
+			}
+			switch want {
+			case "format":
+				env.Format = v
+			case "schema_version":
+				env.SchemaVersion = v
+			case "id":
+				env.ID = v
+			}
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return env, fmt.Errorf("parse record: %w", err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return env, fmt.Errorf("trailing data after record")
+	}
+	return env, nil
+}
+
+// selectStructcorpusRecord reports whether a record is bound. Records of
+// another format are skipped. A record with no format, or a YAML record of
+// an unknown version, fails the bind.
+func selectStructcorpusRecord(env recordEnvelope) (bool, error) {
+	if env.Format == "" {
+		return false, fmt.Errorf("record %q has no format", env.ID)
+	}
+	if env.Format != boundFormat {
+		return false, nil
+	}
+	if env.SchemaVersion != structcorpusCaseVersion {
+		return false, fmt.Errorf("record %q has schema_version %q; this binder reads %q", env.ID, env.SchemaVersion, structcorpusCaseVersion)
+	}
+	return true, nil
 }
 
 func mapStructcorpusCase(rec structcorpusRecord, packRel, boundTier string) (model.PackCase, error) {

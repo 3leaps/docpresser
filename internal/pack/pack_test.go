@@ -84,7 +84,7 @@ func corpusFixture(t *testing.T, execution string, commit bool) string {
 	if err := os.WriteFile(filepath.Join(corpusDir, "fixtures", "yaml", "simple.yaml"), fixtureBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	caseLine := `{"id":"yaml.smoke.simple","format":"yaml","category":"scalar-resolution","execution":` + execution + `,"input":{"path":"fixtures/yaml/simple.yaml","bytes":5,"sha256":"` + fixtureSHA + `"},"expectations":{"value":[{"profile":"yamlprims-core","profile_revision":3,"documents":[{"t":"map","entries":[[{"t":"str","v":"a"},{"t":"int","v":"1"}]]}]}]},"review":{"rationale":"Simple smoke fixture"}}` + "\n"
+	caseLine := `{"schema_version":"case/v1","id":"yaml.smoke.simple","format":"yaml","category":"scalar-resolution","execution":` + execution + `,"input":{"path":"fixtures/yaml/simple.yaml","bytes":5,"sha256":"` + fixtureSHA + `"},"expectations":{"value":[{"profile":"yamlprims-core","profile_revision":3,"documents":[{"t":"map","entries":[[{"t":"str","v":"a"},{"t":"int","v":"1"}]]}]}]},"review":{"rationale":"Simple smoke fixture"}}` + "\n"
 	if err := os.WriteFile(filepath.Join(corpusDir, "manifests", "cases.jsonl"), []byte(caseLine), 0o600); err != nil {
 		t.Fatal(err)
 	}
