@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"path"
 	"reflect"
 	"sort"
@@ -184,15 +185,18 @@ func (c *Contract) compile(roots []string) error {
 		return nil, fmt.Errorf("contract %s: schema loading is disabled (%s)", c.id, s)
 	}
 	assetURL := map[string]string{}
+	checked := map[string]map[string]bool{}
 	for _, a := range c.assets {
-		url := base + a.Name
-		if err := checkAssetPolicy(a.Name, a.Data, url); err != nil {
+		assetLoc := base + a.Name
+		locations, err := checkAssetPolicy(a.Name, a.Data, assetLoc)
+		if err != nil {
 			return err
 		}
-		if err := compiler.AddResource(url, bytes.NewReader(a.Data)); err != nil {
+		checked[assetLoc] = locations
+		if err := compiler.AddResource(assetLoc, bytes.NewReader(a.Data)); err != nil {
 			return refuse(CodeMalformed, "contract %s asset %s: %v", c.id, a.Name, err)
 		}
-		assetURL[url] = a.Name
+		assetURL[assetLoc] = a.Name
 	}
 	reached := map[string]bool{}
 	for _, root := range roots {
@@ -203,13 +207,13 @@ func (c *Contract) compile(roots []string) error {
 		if err != nil {
 			return refuse(CodeMalformed, "contract %s root %s: %v", c.id, root, err)
 		}
-		if err := walkCompiled(c.id, v, assetURL, reached); err != nil {
+		if err := walkCompiled(c.id, v, checked, reached); err != nil {
 			return err
 		}
 		c.validators[root] = v
 	}
-	for url, name := range assetURL {
-		if !reached[url] {
+	for loc, name := range assetURL {
+		if !reached[loc] {
 			return refuse(CodeMalformed, "contract %s asset %s is not reached from any root", c.id, name)
 		}
 	}
@@ -218,10 +222,12 @@ func (c *Contract) compile(roots []string) error {
 
 var schemaPtrType = reflect.TypeOf((*jsonschema.Schema)(nil))
 
-// walkCompiled visits every schema reachable from s through exported schema
-// fields and requires each to be located in one of the contract's assets,
-// to use draft 2020-12, and to use no dynamic or recursive reference.
-func walkCompiled(id ID, root *jsonschema.Schema, assetURL map[string]string, reached map[string]bool) error {
+// walkCompiled visits every schema reachable from root through exported
+// schema fields. Each must sit at a location the policy check validated as a
+// schema in one of the contract's assets (so a $ref cannot turn data or an
+// unchecked container into a schema), use draft 2020-12, and use no dynamic
+// or recursive reference.
+func walkCompiled(id ID, root *jsonschema.Schema, checked map[string]map[string]bool, reached map[string]bool) error {
 	seen := map[*jsonschema.Schema]bool{}
 	var visit func(s *jsonschema.Schema) error
 	var visitValue func(v reflect.Value) error
@@ -230,9 +236,14 @@ func walkCompiled(id ID, root *jsonschema.Schema, assetURL map[string]string, re
 			return nil
 		}
 		seen[s] = true
-		resource, _, _ := strings.Cut(s.Location, "#")
-		if _, ok := assetURL[resource]; !ok {
+		resource, fragment, _ := strings.Cut(s.Location, "#")
+		locations, ok := checked[resource]
+		if !ok {
 			return refuse(CodeMalformed, "contract %s reaches schema %s outside its assets", id, s.Location)
+		}
+		pointer, err := url.PathUnescape(fragment)
+		if err != nil || !locations[pointer] {
+			return refuse(CodeMalformed, "contract %s uses %s as a schema, but that location was not checked as one", id, s.Location)
 		}
 		reached[resource] = true
 		if s.Draft != jsonschema.Draft2020 {

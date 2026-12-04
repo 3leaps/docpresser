@@ -178,6 +178,13 @@ func TestRegistryRefusesSchemasOutsideTheContract(t *testing.T) {
 		"draft7":     "$schema must be",
 		"stray":      "unused.schema.json is not reached",
 		"unknown":    "keyword /x-extra is not allowed",
+		// A $ref may not turn data or a schema-map container into a schema.
+		"refdefault":   "#/default as a schema",
+		"refexamples":  "#/examples/0 as a schema",
+		"refconst":     "#/const as a schema",
+		"refenum":      "#/enum/0 as a schema",
+		"refcontainer": "#/properties as a schema",
+		"refdefs":      "#/$defs as a schema",
 	} {
 		_, err := NewRegistry(entryFor(t, dir))
 		if err == nil {

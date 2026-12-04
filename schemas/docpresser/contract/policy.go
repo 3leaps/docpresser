@@ -39,32 +39,43 @@ var (
 	}
 )
 
-// checkAssetPolicy checks one asset against the closed subset and returns an
-// error naming the first violation. wantID is the asset's required $id.
-func checkAssetPolicy(name string, data []byte, wantID string) error {
+// checkAssetPolicy checks one asset against the closed subset and returns
+// the JSON pointers of every location it checked as a schema ("" is the
+// root), or an error naming the first violation. wantID is the asset's
+// required $id. The compiled schema may only use locations in that set.
+func checkAssetPolicy(name string, data []byte, wantID string) (map[string]bool, error) {
 	root, err := strictObject(data)
 	if err != nil {
-		return refuse(CodeMalformed, "asset %s: %v", name, err)
+		return nil, refuse(CodeMalformed, "asset %s: %v", name, err)
 	}
 	for key := range root {
 		lower := strings.ToLower(key)
 		if (lower == "$id" && key != "$id") || (lower == "$schema" && key != "$schema") {
-			return refuse(CodeMalformed, "asset %s: header key %q differs in case from the JSON Schema keyword", name, key)
+			return nil, refuse(CodeMalformed, "asset %s: header key %q differs in case from the JSON Schema keyword", name, key)
 		}
 	}
 	var gotID, gotSchema string
 	if raw, ok := root["$id"]; !ok || json.Unmarshal(raw, &gotID) != nil || gotID != wantID {
-		return refuse(CodeMalformed, "asset %s: $id must be %q", name, wantID)
+		return nil, refuse(CodeMalformed, "asset %s: $id must be %q", name, wantID)
 	}
 	if raw, ok := root["$schema"]; !ok || json.Unmarshal(raw, &gotSchema) != nil || gotSchema != DraftURL {
-		return refuse(CodeMalformed, "asset %s: $schema must be %q", name, DraftURL)
+		return nil, refuse(CodeMalformed, "asset %s: $schema must be %q", name, DraftURL)
 	}
-	return checkSchema(name, "", root, true)
+	checked := map[string]bool{"": true}
+	if err := checkSchema(name, "", root, true, checked); err != nil {
+		return nil, err
+	}
+	return checked, nil
 }
 
-func checkSchema(name, pointer string, members map[string]json.RawMessage, isRoot bool) error {
+// pointerToken escapes one JSON pointer reference token (RFC 6901).
+func pointerToken(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
+}
+
+func checkSchema(name, pointer string, members map[string]json.RawMessage, isRoot bool, checked map[string]bool) error {
 	for key, raw := range members {
-		at := pointer + "/" + key
+		at := pointer + "/" + pointerToken(key)
 		switch {
 		case key == "$id" || key == "$schema":
 			if !isRoot {
@@ -78,7 +89,7 @@ func checkSchema(name, pointer string, members map[string]json.RawMessage, isRoo
 		case valueKeywords[key]:
 			// data or annotation; never descended into
 		case schemaKeywords[key]:
-			if err := checkSubschema(name, at, raw); err != nil {
+			if err := checkSubschema(name, at, raw, checked); err != nil {
 				return err
 			}
 		case schemaMapKeywords[key]:
@@ -87,7 +98,7 @@ func checkSchema(name, pointer string, members map[string]json.RawMessage, isRoo
 				return refuse(CodeMalformed, "asset %s: %s: %v", name, at, err)
 			}
 			for k, sub := range m {
-				if err := checkSubschema(name, at+"/"+k, sub); err != nil {
+				if err := checkSubschema(name, at+"/"+pointerToken(k), sub, checked); err != nil {
 					return err
 				}
 			}
@@ -97,7 +108,7 @@ func checkSchema(name, pointer string, members map[string]json.RawMessage, isRoo
 				return refuse(CodeMalformed, "asset %s: %s is not an array", name, at)
 			}
 			for i, sub := range arr {
-				if err := checkSubschema(name, at+"/"+strconv.Itoa(i), sub); err != nil {
+				if err := checkSubschema(name, at+"/"+strconv.Itoa(i), sub, checked); err != nil {
 					return err
 				}
 			}
@@ -108,7 +119,8 @@ func checkSchema(name, pointer string, members map[string]json.RawMessage, isRoo
 	return nil
 }
 
-func checkSubschema(name, at string, raw json.RawMessage) error {
+func checkSubschema(name, at string, raw json.RawMessage, checked map[string]bool) error {
+	checked[at] = true
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "true" || trimmed == "false" {
 		return nil
@@ -117,5 +129,5 @@ func checkSubschema(name, at string, raw json.RawMessage) error {
 	if err != nil {
 		return refuse(CodeMalformed, "asset %s: %s is not a schema: %v", name, at, err)
 	}
-	return checkSchema(name, at, m, false)
+	return checkSchema(name, at, m, false, checked)
 }
