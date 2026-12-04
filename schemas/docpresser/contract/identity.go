@@ -29,7 +29,7 @@ func LegacyVerifier(schemaSHA256 string) (string, bool) {
 // release that verifies it) from a new-shape artifact whose identity is
 // missing, malformed or contradictory. It does not consult a registry.
 func Identify(doc []byte) (Ref, error) {
-	top, err := topLevelObject(doc)
+	top, err := strictObject(doc)
 	if err != nil {
 		return Ref{}, err
 	}
@@ -56,7 +56,7 @@ func Identify(doc []byte) (Ref, error) {
 	if hasLegacyDigest || version == LegacyVersion {
 		return Ref{}, refuse(CodeContradictory, "artifact records a contract identity and docpresser/v0 fields")
 	}
-	members, err := topLevelObject(rawContract)
+	members, err := strictObject(rawContract)
 	if err != nil || len(members) != 2 {
 		return Ref{}, refuse(CodeMalformed, "contract identity is not exactly {id, sha256}")
 	}
@@ -73,9 +73,9 @@ func Identify(doc []byte) (Ref, error) {
 	return ref, nil
 }
 
-// topLevelObject decodes a single JSON object's members, refusing repeated
-// keys and trailing data so an identity cannot be shadowed.
-func topLevelObject(doc []byte) (map[string]json.RawMessage, error) {
+// strictObject decodes a single JSON object's members, refusing repeated
+// keys and trailing data so a member cannot be shadowed.
+func strictObject(doc []byte) (map[string]json.RawMessage, error) {
 	dec := json.NewDecoder(bytes.NewReader(doc))
 	tok, err := dec.Token()
 	if err != nil || tok != json.Delim('{') {

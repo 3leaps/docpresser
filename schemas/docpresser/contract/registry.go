@@ -2,10 +2,15 @@ package contract
 
 import (
 	"bytes"
-	"encoding/json"
+	"embed"
 	"fmt"
 	"io"
 	"io/fs"
+	"path"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v5"
 )
@@ -20,32 +25,53 @@ type Entry struct {
 	// SHA256 is the pinned contract digest. Registry construction recomputes it
 	// from the embedded assets and refuses any difference.
 	SHA256 string
-	// FS holds the contract's assets; Roots are its root schemas. A
-	// behavior-only contract has no roots.
-	FS    fs.FS
+	// Assets is the embedded tree and Dir the directory holding exactly this
+	// contract's assets: every regular file under Dir is an asset, named by its
+	// path relative to Dir. Embedded files cannot be symbolic links. A
+	// behavior-only contract has no Dir and no Roots.
+	Assets embed.FS
+	Dir    string
+	// Roots are the root schemas, relative to Dir.
 	Roots []string
 	// Reads lists the contracts an artifact of this contract may bind as
 	// inputs. Anything else is incompatible.
 	Reads []ID
 }
 
-// Contract is a resolved, supported contract revision.
+// Contract is a resolved, supported contract revision. Its identity and
+// assets cannot be changed after registry construction.
 type Contract struct {
-	ID         ID
-	SHA256     string
-	Assets     []Asset
+	id         ID
+	sha256     string
+	assets     []Asset
 	reads      map[ID]bool
 	validators map[string]*jsonschema.Schema
 }
 
-// Ref returns the identity an artifact written under this contract records.
-func (c *Contract) Ref() Ref { return Ref{ID: c.ID.String(), SHA256: c.SHA256} }
+// ID returns the contract id.
+func (c *Contract) ID() ID { return c.id }
 
-// Validate checks a document against one of the contract's root schemas.
+// SHA256 returns the contract digest.
+func (c *Contract) SHA256() string { return c.sha256 }
+
+// Ref returns the identity an artifact written under this contract records.
+func (c *Contract) Ref() Ref { return Ref{ID: c.id.String(), SHA256: c.sha256} }
+
+// Assets returns a copy of the contract's assets.
+func (c *Contract) Assets() []Asset {
+	out := make([]Asset, len(c.assets))
+	for i, a := range c.assets {
+		out[i] = Asset{Name: a.Name, Data: append([]byte(nil), a.Data...)}
+	}
+	return out
+}
+
+// Validate checks a decoded JSON document (json.Number for numbers) against
+// one of the contract's root schemas.
 func (c *Contract) Validate(root string, doc any) error {
 	v, ok := c.validators[root]
 	if !ok {
-		return fmt.Errorf("%s has no root schema %q", c.ID, root)
+		return fmt.Errorf("%s has no root schema %q", c.id, root)
 	}
 	return v.Validate(doc)
 }
@@ -55,9 +81,11 @@ type Registry struct {
 	byID map[string]*Contract
 }
 
-// NewRegistry builds a registry, recomputing every digest from the embedded
-// assets and compiling every root schema with remote and file loading
-// disabled.
+// NewRegistry builds a registry. For each entry it reads the asset
+// directory, checks every asset against the closed schema subset, recomputes
+// the digest and compares it with the pinned one, compiles the roots with all
+// schema loading disabled, and requires the compiled schemas to reach exactly
+// the contract's own assets.
 func NewRegistry(entries ...Entry) (*Registry, error) {
 	r := &Registry{byID: map[string]*Contract{}}
 	for _, e := range entries {
@@ -68,29 +96,9 @@ func NewRegistry(entries ...Entry) (*Registry, error) {
 		if _, dup := r.byID[key]; dup {
 			return nil, refuse(CodeMalformed, "contract %s is registered twice", key)
 		}
-		var assets []Asset
-		if len(e.Roots) > 0 {
-			if e.FS == nil {
-				return nil, refuse(CodeMalformed, "contract %s has roots but no assets", key)
-			}
-			var err error
-			if assets, err = RefClosure(e.FS, e.Roots); err != nil {
-				return nil, err
-			}
-		}
-		digest, err := Digest(e.ID, assets)
+		c, err := build(e)
 		if err != nil {
 			return nil, err
-		}
-		if digest != e.SHA256 {
-			return nil, refuse(CodeDigestMismatch, "contract %s assets digest to %s, registry pins %s", key, digest, e.SHA256)
-		}
-		c := &Contract{ID: e.ID, SHA256: digest, Assets: assets, reads: map[ID]bool{}, validators: map[string]*jsonschema.Schema{}}
-		if err := c.compile(e.Roots); err != nil {
-			return nil, err
-		}
-		for _, in := range e.Reads {
-			c.reads[in] = true
 		}
 		r.byID[key] = c
 	}
@@ -104,35 +112,179 @@ func NewRegistry(entries ...Entry) (*Registry, error) {
 	return r, nil
 }
 
+func build(e Entry) (*Contract, error) {
+	assets, err := readAssets(e)
+	if err != nil {
+		return nil, err
+	}
+	digest, err := Digest(e.ID, assets)
+	if err != nil {
+		return nil, err
+	}
+	if digest != e.SHA256 {
+		return nil, refuse(CodeDigestMismatch, "contract %s assets digest to %s, registry pins %s", e.ID, digest, e.SHA256)
+	}
+	c := &Contract{id: e.ID, sha256: digest, assets: assets, reads: map[ID]bool{}, validators: map[string]*jsonschema.Schema{}}
+	for _, in := range e.Reads {
+		c.reads[in] = true
+	}
+	if err := c.compile(e.Roots); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func readAssets(e Entry) ([]Asset, error) {
+	if e.Dir == "" {
+		if len(e.Roots) > 0 {
+			return nil, refuse(CodeMalformed, "contract %s has roots but no asset directory", e.ID)
+		}
+		return nil, nil
+	}
+	var assets []Asset
+	err := fs.WalkDir(e.Assets, e.Dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", p)
+		}
+		data, err := fs.ReadFile(e.Assets, p)
+		if err != nil {
+			return err
+		}
+		assets = append(assets, Asset{Name: strings.TrimPrefix(p, e.Dir+"/"), Data: data})
+		return nil
+	})
+	if err != nil {
+		return nil, refuse(CodeMalformed, "contract %s assets: %v", e.ID, err)
+	}
+	if len(assets) == 0 {
+		return nil, refuse(CodeMalformed, "contract %s asset directory %s is empty", e.ID, e.Dir)
+	}
+	sort.Slice(assets, func(i, j int) bool { return assets[i].Name < assets[j].Name })
+	return assets, nil
+}
+
+func (c *Contract) base() string {
+	return SchemaBaseURL + c.id.Component + "/" + strconv.Itoa(c.id.Revision) + "/"
+}
+
 func (c *Contract) compile(roots []string) error {
-	base := SchemaBaseURL + c.ID.Component + "/" + fmt.Sprint(c.ID.Revision) + "/"
+	if len(c.assets) > 0 && len(roots) == 0 {
+		return refuse(CodeMalformed, "contract %s has assets but no root schema", c.id)
+	}
+	base := c.base()
 	compiler := jsonschema.NewCompiler()
 	compiler.Draft = jsonschema.Draft2020
 	compiler.LoadURL = func(s string) (io.ReadCloser, error) {
-		return nil, fmt.Errorf("contract %s: schema loading is disabled (%s)", c.ID, s)
+		return nil, fmt.Errorf("contract %s: schema loading is disabled (%s)", c.id, s)
 	}
-	for _, a := range c.Assets {
-		var head struct {
-			ID string `json:"$id"`
+	assetURL := map[string]string{}
+	for _, a := range c.assets {
+		url := base + a.Name
+		if err := checkAssetPolicy(a.Name, a.Data, url); err != nil {
+			return err
 		}
-		if err := json.Unmarshal(a.Data, &head); err != nil {
-			return refuse(CodeMalformed, "contract %s asset %s: %v", c.ID, a.Name, err)
+		if err := compiler.AddResource(url, bytes.NewReader(a.Data)); err != nil {
+			return refuse(CodeMalformed, "contract %s asset %s: %v", c.id, a.Name, err)
 		}
-		if head.ID != base+a.Name {
-			return refuse(CodeMalformed, "contract %s asset %s has $id %q, want %q", c.ID, a.Name, head.ID, base+a.Name)
-		}
-		if err := compiler.AddResource(base+a.Name, bytes.NewReader(a.Data)); err != nil {
-			return refuse(CodeMalformed, "contract %s asset %s: %v", c.ID, a.Name, err)
-		}
+		assetURL[url] = a.Name
 	}
+	reached := map[string]bool{}
 	for _, root := range roots {
+		if path.Clean(root) != root || assetURL[base+root] == "" {
+			return refuse(CodeMalformed, "contract %s root %q is not one of its assets", c.id, root)
+		}
 		v, err := compiler.Compile(base + root)
 		if err != nil {
-			return refuse(CodeMalformed, "contract %s root %s: %v", c.ID, root, err)
+			return refuse(CodeMalformed, "contract %s root %s: %v", c.id, root, err)
+		}
+		if err := walkCompiled(c.id, v, assetURL, reached); err != nil {
+			return err
 		}
 		c.validators[root] = v
 	}
+	for url, name := range assetURL {
+		if !reached[url] {
+			return refuse(CodeMalformed, "contract %s asset %s is not reached from any root", c.id, name)
+		}
+	}
 	return nil
+}
+
+var schemaPtrType = reflect.TypeOf((*jsonschema.Schema)(nil))
+
+// walkCompiled visits every schema reachable from s through exported schema
+// fields and requires each to be located in one of the contract's assets,
+// to use draft 2020-12, and to use no dynamic or recursive reference.
+func walkCompiled(id ID, root *jsonschema.Schema, assetURL map[string]string, reached map[string]bool) error {
+	seen := map[*jsonschema.Schema]bool{}
+	var visit func(s *jsonschema.Schema) error
+	var visitValue func(v reflect.Value) error
+	visit = func(s *jsonschema.Schema) error {
+		if s == nil || seen[s] {
+			return nil
+		}
+		seen[s] = true
+		resource, _, _ := strings.Cut(s.Location, "#")
+		if _, ok := assetURL[resource]; !ok {
+			return refuse(CodeMalformed, "contract %s reaches schema %s outside its assets", id, s.Location)
+		}
+		reached[resource] = true
+		if s.Draft != jsonschema.Draft2020 {
+			return refuse(CodeMalformed, "contract %s schema %s is not draft 2020-12", id, s.Location)
+		}
+		if s.DynamicRef != nil || s.RecursiveRef != nil || s.DynamicAnchor != "" || s.RecursiveAnchor {
+			return refuse(CodeMalformed, "contract %s schema %s uses a dynamic or recursive reference", id, s.Location)
+		}
+		if len(s.Extensions) > 0 {
+			return refuse(CodeMalformed, "contract %s schema %s uses extension keywords", id, s.Location)
+		}
+		return visitValue(reflect.ValueOf(s).Elem())
+	}
+	visitValue = func(v reflect.Value) error {
+		switch v.Kind() {
+		case reflect.Struct:
+			for i := 0; i < v.NumField(); i++ {
+				if !v.Type().Field(i).IsExported() {
+					continue
+				}
+				if err := visitValue(v.Field(i)); err != nil {
+					return err
+				}
+			}
+		case reflect.Pointer:
+			if v.IsNil() {
+				return nil
+			}
+			if v.Type() == schemaPtrType {
+				return visit(v.Interface().(*jsonschema.Schema))
+			}
+		case reflect.Interface:
+			if !v.IsNil() {
+				return visitValue(v.Elem())
+			}
+		case reflect.Slice:
+			for i := 0; i < v.Len(); i++ {
+				if err := visitValue(v.Index(i)); err != nil {
+					return err
+				}
+			}
+		case reflect.Map:
+			iter := v.MapRange()
+			for iter.Next() {
+				if err := visitValue(iter.Value()); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return visit(root)
 }
 
 // Resolve returns the supported contract a reference names. It fails closed:
@@ -146,8 +298,8 @@ func (r *Registry) Resolve(ref Ref) (*Contract, error) {
 	if !ok {
 		return nil, refuse(CodeUnsupported, "contract %s is not supported by this build", ref.ID)
 	}
-	if c.SHA256 != ref.SHA256 {
-		return nil, refuse(CodeDigestMismatch, "contract %s digest %s does not match the supported %s", ref.ID, ref.SHA256, c.SHA256)
+	if c.sha256 != ref.SHA256 {
+		return nil, refuse(CodeDigestMismatch, "contract %s digest %s does not match the supported %s", ref.ID, ref.SHA256, c.sha256)
 	}
 	return c, nil
 }
@@ -161,10 +313,18 @@ func (r *Registry) Lookup(id ID) (*Contract, error) {
 	return c, nil
 }
 
-// CheckReads refuses an input contract the reader contract does not declare.
+// CheckReads refuses unless both contracts belong to this registry and the
+// reader declares the input contract.
 func (r *Registry) CheckReads(reader, input *Contract) error {
-	if !reader.reads[input.ID] {
-		return refuse(CodeIncompatible, "contract %s does not read %s", reader.ID, input.ID)
+	if !r.owns(reader) || !r.owns(input) {
+		return refuse(CodeUnsupported, "contract is not one of this registry's contracts")
+	}
+	if !reader.reads[input.id] {
+		return refuse(CodeIncompatible, "contract %s does not read %s", reader.id, input.id)
 	}
 	return nil
+}
+
+func (r *Registry) owns(c *Contract) bool {
+	return c != nil && r.byID[c.id.String()] == c
 }

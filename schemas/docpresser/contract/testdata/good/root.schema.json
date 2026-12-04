@@ -12,11 +12,23 @@
     },
     "note": {
       "$ref": "#/$defs/note"
+    },
+    "$ref": {
+      "type": "string",
+      "const": "literal",
+      "examples": [
+        {
+          "$ref": "not-a-reference"
+        }
+      ]
     }
   },
   "$defs": {
     "note": {
-      "type": "string"
+      "type": "string",
+      "default": {
+        "$ref": "also-data"
+      }
     }
   }
 }

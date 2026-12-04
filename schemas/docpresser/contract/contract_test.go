@@ -2,10 +2,10 @@ package contract
 
 import (
 	"crypto/sha256"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,15 +34,6 @@ func wantCode(t *testing.T, err error, want string) {
 func hexSum(b []byte) string {
 	s := sha256.Sum256(b)
 	return hex.EncodeToString(s[:])
-}
-
-func sub(t *testing.T, dir string) fs.FS {
-	t.Helper()
-	f, err := fs.Sub(os.DirFS("testdata"), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return f
 }
 
 var sampleID = ID{Component: "sample", Revision: 1}
@@ -112,37 +103,24 @@ func TestParseID(t *testing.T) {
 	}
 }
 
-func TestRefClosure(t *testing.T) {
-	assets, err := RefClosure(sub(t, "good"), []string{"root.schema.json"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(assets) != 2 || assets[0].Name != "defs/item.schema.json" || assets[1].Name != "root.schema.json" {
-		t.Fatalf("closure %+v", assets)
-	}
-	_, err = RefClosure(sub(t, "external"), []string{"root.schema.json"})
-	wantCode(t, err, CodeMalformed)
-	_, err = RefClosure(sub(t, "escape"), []string{"root.schema.json"})
-	wantCode(t, err, CodeMalformed)
-	_, err = RefClosure(sub(t, "good"), []string{"missing.schema.json"})
-	wantCode(t, err, CodeMalformed)
-}
+//go:embed testdata
+var fixtures embed.FS
 
-func goodEntry(t *testing.T) Entry {
+func entryFor(t *testing.T, dir string) Entry {
 	t.Helper()
-	assets, err := RefClosure(sub(t, "good"), []string{"root.schema.json"})
+	e := Entry{ID: sampleID, Assets: fixtures, Dir: "testdata/" + dir, Roots: []string{"root.schema.json"}}
+	assets, err := readAssets(e)
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest, err := Digest(sampleID, assets)
-	if err != nil {
+	if e.SHA256, err = Digest(sampleID, assets); err != nil {
 		t.Fatal(err)
 	}
-	return Entry{ID: sampleID, SHA256: digest, FS: sub(t, "good"), Roots: []string{"root.schema.json"}}
+	return e
 }
 
 func TestRegistryResolveFailsClosed(t *testing.T) {
-	e := goodEntry(t)
+	e := entryFor(t, "good")
 	reg, err := NewRegistry(e)
 	if err != nil {
 		t.Fatal(err)
@@ -151,44 +129,69 @@ func TestRegistryResolveFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Validate("root.schema.json", map[string]any{"item": json.Number("3")}); err != nil {
+	if names := c.Assets(); len(names) != 2 || names[0].Name != "defs/item.schema.json" || names[1].Name != "root.schema.json" {
+		t.Fatalf("assets %+v", names)
+	}
+	valid := map[string]any{"item": json.Number("3"), "$ref": "literal"}
+	if err := c.Validate("root.schema.json", valid); err != nil {
 		t.Fatalf("valid document refused: %v", err)
 	}
 	if err := c.Validate("root.schema.json", map[string]any{"item": json.Number("-1")}); err == nil {
 		t.Fatal("document violating the referenced schema accepted")
 	}
+	if err := c.Validate("root.schema.json", map[string]any{"item": json.Number("1"), "$ref": "other"}); err == nil {
+		t.Fatal("literal $ref property not validated as data")
+	}
 
 	_, err = reg.Resolve(Ref{ID: "docpresser.sample/2", SHA256: e.SHA256})
 	wantCode(t, err, CodeUnsupported)
-	other := strings.Repeat("0", 64)
-	_, err = reg.Resolve(Ref{ID: "docpresser.sample/1", SHA256: other})
+	_, err = reg.Resolve(Ref{ID: "docpresser.sample/1", SHA256: strings.Repeat("0", 64)})
 	wantCode(t, err, CodeDigestMismatch)
 	_, err = reg.Resolve(Ref{ID: "docpresser.sample/1", SHA256: strings.ToUpper(e.SHA256)})
 	wantCode(t, err, CodeMalformed)
 	_, err = reg.Resolve(Ref{ID: "sample/1", SHA256: e.SHA256})
 	wantCode(t, err, CodeMalformed)
+	_, err = reg.Resolve(Ref{})
+	wantCode(t, err, CodeMalformed)
 }
 
 func TestRegistryRefusesEditedAssets(t *testing.T) {
-	e := goodEntry(t)
-	// The pinned digest no longer matches the embedded bytes.
+	e := entryFor(t, "good")
 	e.SHA256 = strings.Repeat("a", 64)
 	_, err := NewRegistry(e)
 	wantCode(t, err, CodeDigestMismatch)
 }
 
-func TestRegistryRefusesWrongSchemaID(t *testing.T) {
-	assets, err := RefClosure(sub(t, "badid"), []string{"root.schema.json"})
-	if err != nil {
-		t.Fatal(err)
+// Each fixture breaks one rule of the closed schema subset or of the asset
+// closure; registration refuses it before any artifact can name it.
+func TestRegistryRefusesSchemasOutsideTheContract(t *testing.T) {
+	for dir, want := range map[string]string{
+		"external":   "schema loading is disabled",
+		"escape":     "schema loading is disabled",
+		"metaschema": "outside its assets",
+		"dynamic":    "keyword /$dynamicRef is not allowed",
+		"nestedid":   "/properties/x/$id is only allowed at the file root",
+		"badid":      "$id must be",
+		"caseid":     "differs in case",
+		"caseid2":    "differs in case",
+		"noid":       "$id must be",
+		"draft7":     "$schema must be",
+		"stray":      "unused.schema.json is not reached",
+		"unknown":    "keyword /x-extra is not allowed",
+	} {
+		_, err := NewRegistry(entryFor(t, dir))
+		if err == nil {
+			t.Errorf("%s: registered", dir)
+			continue
+		}
+		if got := code(t, err); got != CodeMalformed || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %s containing %q", dir, err, CodeMalformed, want)
+		}
 	}
-	digest, _ := Digest(sampleID, assets)
-	_, err = NewRegistry(Entry{ID: sampleID, SHA256: digest, FS: sub(t, "badid"), Roots: []string{"root.schema.json"}})
-	wantCode(t, err, CodeMalformed)
 }
 
 func TestRegistryRefusesDuplicatesAndDanglingReads(t *testing.T) {
-	e := goodEntry(t)
+	e := entryFor(t, "good")
 	_, err := NewRegistry(e, e)
 	wantCode(t, err, CodeMalformed)
 	e.Reads = []ID{{Component: "absent", Revision: 1}}
@@ -196,21 +199,29 @@ func TestRegistryRefusesDuplicatesAndDanglingReads(t *testing.T) {
 	wantCode(t, err, CodeMalformed)
 }
 
+func behaviorEntry(t *testing.T, component string, reads ...ID) Entry {
+	t.Helper()
+	id := ID{Component: component, Revision: 1}
+	digest, err := Digest(id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Entry{ID: id, SHA256: digest, Reads: reads}
+}
+
 func TestAddingAContractLeavesOthersUnchanged(t *testing.T) {
-	e := goodEntry(t)
+	e := entryFor(t, "good")
 	before, err := NewRegistry(e)
 	if err != nil {
 		t.Fatal(err)
 	}
-	campaignID := ID{Component: "campaign", Revision: 1}
-	campaignDigest, _ := Digest(campaignID, nil)
-	after, err := NewRegistry(e, Entry{ID: campaignID, SHA256: campaignDigest, Reads: []ID{sampleID}})
+	after, err := NewRegistry(e, behaviorEntry(t, "campaign", sampleID))
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := before.Lookup(sampleID)
 	a, _ := after.Lookup(sampleID)
-	if a.SHA256 != b.SHA256 {
+	if a.SHA256() != b.SHA256() {
 		t.Fatal("adding a contract changed an existing contract digest")
 	}
 	if _, err := after.Resolve(b.Ref()); err != nil {
@@ -219,25 +230,45 @@ func TestAddingAContractLeavesOthersUnchanged(t *testing.T) {
 }
 
 func TestCheckReads(t *testing.T) {
-	e := goodEntry(t)
 	readerID := ID{Component: "reader", Revision: 1}
-	readerDigest, _ := Digest(readerID, nil)
-	strangerID := ID{Component: "stranger", Revision: 1}
-	strangerDigest, _ := Digest(strangerID, nil)
-	reg, err := NewRegistry(e,
-		Entry{ID: readerID, SHA256: readerDigest, Reads: []ID{sampleID}},
-		Entry{ID: strangerID, SHA256: strangerDigest})
+	reg, err := NewRegistry(entryFor(t, "good"), behaviorEntry(t, "reader", sampleID), behaviorEntry(t, "stranger"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	reader, _ := reg.Lookup(readerID)
 	sample, _ := reg.Lookup(sampleID)
-	stranger, _ := reg.Lookup(strangerID)
+	stranger, _ := reg.Lookup(ID{Component: "stranger", Revision: 1})
 	if err := reg.CheckReads(reader, sample); err != nil {
 		t.Fatal(err)
 	}
 	wantCode(t, reg.CheckReads(reader, stranger), CodeIncompatible)
 	wantCode(t, reg.CheckReads(sample, reader), CodeIncompatible)
+
+	// Contracts that are not this registry's own are refused even when the
+	// id is one the reader declares.
+	other, err := NewRegistry(entryFor(t, "good"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, _ := other.Lookup(sampleID)
+	wantCode(t, reg.CheckReads(reader, foreign), CodeUnsupported)
+	wantCode(t, reg.CheckReads(reader, &Contract{id: sampleID}), CodeUnsupported)
+	wantCode(t, reg.CheckReads(reader, nil), CodeUnsupported)
+}
+
+func TestContractAssetsAreCopies(t *testing.T) {
+	reg, err := NewRegistry(entryFor(t, "good"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := reg.Lookup(sampleID)
+	assets := c.Assets()
+	assets[0].Data[0] ^= 0xff
+	assets[0].Name = "changed"
+	again := c.Assets()
+	if again[0].Name != "defs/item.schema.json" || again[0].Data[0] == assets[0].Data[0] {
+		t.Fatal("Assets exposes the contract's own storage")
+	}
 }
 
 func TestIdentify(t *testing.T) {
