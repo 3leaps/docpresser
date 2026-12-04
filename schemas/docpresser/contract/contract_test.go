@@ -169,9 +169,9 @@ func TestRegistryRefusesEditedAssets(t *testing.T) {
 // closure; registration refuses it before any artifact can name it.
 func TestRegistryRefusesSchemasOutsideTheContract(t *testing.T) {
 	for dir, want := range map[string]string{
-		"external":   "is not one of the contract's assets",
+		"external":   "is not a plain reference",
 		"escape":     "is not one of the contract's assets",
-		"metaschema": "is not one of the contract's assets",
+		"metaschema": "is not a plain reference",
 		"dynamic":    "keyword /$dynamicRef is not allowed",
 		"nestedid":   "/properties/x/$id is only allowed at the file root",
 		"badid":      "$id must be",
@@ -183,13 +183,19 @@ func TestRegistryRefusesSchemasOutsideTheContract(t *testing.T) {
 		"unknown":    "keyword /x-extra is not allowed",
 		// A $ref may only target a location checked as a schema, including
 		// references the compiler resolves and then discards.
-		"refdefault":    "does not target a location checked as a schema",
-		"refexamples":   "does not target a location checked as a schema",
-		"refconst":      "does not target a location checked as a schema",
-		"refenum":       "does not target a location checked as a schema",
-		"refcontainer":  "does not target a location checked as a schema",
-		"refdefs":       "does not target a location checked as a schema",
-		"crossdefs":     "is not one of the contract's assets",
+		"refdefault":   "does not target a location checked as a schema",
+		"refexamples":  "does not target a location checked as a schema",
+		"refconst":     "does not target a location checked as a schema",
+		"refenum":      "does not target a location checked as a schema",
+		"refcontainer": "does not target a location checked as a schema",
+		"refdefs":      "does not target a location checked as a schema",
+		"crossdefs":    "is not a plain reference",
+		// Escaped pointers are refused: the compiler and a decoder can
+		// disagree on the location they name.
+		"encslash":      "is not a plain reference",
+		"enctilde":      "is not a plain reference",
+		"tildeplain":    "is not a plain reference",
+		"crossenc":      "is not a plain reference",
 		"crossdefault":  "does not target a location checked as a schema",
 		"contentschema": "keyword /content",
 	} {
@@ -212,6 +218,7 @@ func TestWalkCompiledRefusesUncheckedLocations(t *testing.T) {
 		"metaschema": "outside its assets",
 		"refdefault": "#/default as a schema",
 		"refdefs":    "#/$defs as a schema",
+		"encslash":   "#/$defs/a%2Fproperties/default as a schema",
 	} {
 		data, err := fixtures.ReadFile("testdata/" + dir + "/root.schema.json")
 		if err != nil {

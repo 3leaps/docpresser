@@ -3,6 +3,7 @@ package contract
 import (
 	"encoding/json"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -141,6 +142,12 @@ func checkSubschema(name, at string, raw json.RawMessage, ap *assetPolicy) error
 	return checkSchema(name, at, m, false, ap)
 }
 
+// plainRef is the only $ref form contract assets may use: a relative path of
+// safe characters and an optional fragment that is a JSON pointer of plain
+// tokens. Without '%' or '~' there is nothing to decode, so the location this
+// check approves is the location the compiler reads.
+var plainRef = regexp.MustCompile(`^[a-z0-9._/-]*(#(/[A-Za-z0-9_.$-]+)*)?$`)
+
 // checkRefs resolves every $ref in every asset against the asset's own $id
 // (RFC 3986; nested $id and anchors are refused, so the file is the only base)
 // and requires the target to be a location in this contract that the policy
@@ -153,6 +160,9 @@ func checkRefs(id ID, policies map[string]*assetPolicy, names map[string]string)
 			return refuse(CodeMalformed, "contract %s asset %s: %v", id, names[loc], err)
 		}
 		for at, ref := range ap.refs {
+			if !plainRef.MatchString(ref) {
+				return refuse(CodeMalformed, "contract %s asset %s: $ref %q at %s is not a plain reference (relative path and pointer without escapes)", id, names[loc], ref, at)
+			}
 			u, err := url.Parse(ref)
 			if err != nil {
 				return refuse(CodeMalformed, "contract %s asset %s: $ref %q at %s: %v", id, names[loc], ref, at, err)

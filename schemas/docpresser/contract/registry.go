@@ -246,7 +246,7 @@ func walkCompiled(id ID, root *jsonschema.Schema, checked map[string]map[string]
 		if !ok {
 			return refuse(CodeMalformed, "contract %s reaches schema %s outside its assets", id, s.Location)
 		}
-		pointer, err := url.PathUnescape(fragment)
+		pointer, err := compilerPointer(fragment)
 		if err != nil || !locations[pointer] {
 			return refuse(CodeMalformed, "contract %s uses %s as a schema, but that location was not checked as one", id, s.Location)
 		}
@@ -343,4 +343,28 @@ func (r *Registry) CheckReads(reader, input *Contract) error {
 
 func (r *Registry) owns(c *Contract) bool {
 	return c != nil && r.byID[c.id.String()] == c
+}
+
+// compilerPointer converts a compiled schema's location fragment to the
+// escaped JSON pointer the policy check records, decoding each token the way
+// jsonschema v5 resolves pointers: split on '/', unescape "~1" and "~0", then
+// percent-decode the token.
+func compilerPointer(fragment string) (string, error) {
+	if fragment == "" {
+		return "", nil
+	}
+	if !strings.HasPrefix(fragment, "/") {
+		return "", fmt.Errorf("fragment %q is not a JSON pointer", fragment)
+	}
+	var b strings.Builder
+	for _, token := range strings.Split(fragment[1:], "/") {
+		token = strings.ReplaceAll(token, "~1", "/")
+		token = strings.ReplaceAll(token, "~0", "~")
+		key, err := url.PathUnescape(token)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString("/" + pointerToken(key))
+	}
+	return b.String(), nil
 }

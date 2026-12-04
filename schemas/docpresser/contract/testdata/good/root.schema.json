@@ -21,6 +21,9 @@
           "$ref": "not-a-reference"
         }
       ]
+    },
+    "a/b~c d%": {
+      "type": "string"
     }
   },
   "$defs": {
