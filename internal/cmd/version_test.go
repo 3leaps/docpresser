@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"runtime/debug"
 	"testing"
 
 	"github.com/3leaps/docpresser/internal/buildinfo"
@@ -81,22 +82,43 @@ func captureStdout(t *testing.T, fn func()) string {
 	return buf.String()
 }
 
-// Without a link-time version the command prints the version evidence
-// records, not a separate default.
-func TestVersionCommand_UnlinkedMatchesBuildInfo(t *testing.T) {
+// Without a link-time version, every version print site reports the module
+// version Go recorded (as for a go install build), the value evidence records.
+func TestVersionOutputUsesModuleVersionWhenUnlinked(t *testing.T) {
+	const moduleVersion = "v9.8.7"
+	restore := buildinfo.OverrideReadBuildInfo(func() (*debug.BuildInfo, bool) {
+		return &debug.BuildInfo{Main: debug.Module{Version: moduleVersion}}, true
+	})
+	t.Cleanup(restore)
 	SetVersionInfo("dev", "unknown", "unknown")
 	t.Cleanup(func() { SetVersionInfo("dev", "unknown", "unknown") })
 
-	cmd := newVersionCmd(&appidentity.Identity{BinaryName: "docpresser"})
+	if got := buildinfo.Version(); got != moduleVersion {
+		t.Fatalf("buildinfo.Version() = %q, want %q", got, moduleVersion)
+	}
+	identity := &appidentity.Identity{BinaryName: "docpresser"}
+
 	out := captureStdout(t, func() {
-		if err := cmd.Execute(); err != nil {
+		if err := newVersionCmd(identity).Execute(); err != nil {
 			t.Fatalf("version command returned error: %v", err)
 		}
 	})
-	if want := "docpresser " + buildinfo.Version() + "\n"; out != want {
-		t.Fatalf("expected %q, got %q", want, out)
+	if want := "docpresser " + moduleVersion + "\n"; out != want {
+		t.Fatalf("version output %q, want %q", out, want)
 	}
-	if got := getVersionString(); got != buildinfo.Version() {
-		t.Fatalf("envinfo version %q differs from buildinfo %q", got, buildinfo.Version())
+
+	extended := newVersionCmd(identity)
+	extended.SetArgs([]string{"--extended"})
+	out = captureStdout(t, func() {
+		if err := extended.Execute(); err != nil {
+			t.Fatalf("version --extended returned error: %v", err)
+		}
+	})
+	if !bytes.Contains([]byte(out), []byte("Version:         "+moduleVersion+"\n")) {
+		t.Fatalf("extended output lacks module version: %q", out)
+	}
+
+	if got := getVersionString(); got != moduleVersion {
+		t.Fatalf("envinfo version %q, want %q", got, moduleVersion)
 	}
 }
