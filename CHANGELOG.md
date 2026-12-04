@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `docpresser version` and `envinfo` print the version that run evidence records: the link-time version when set, otherwise the module version Go recorded for the binary. A binary built by `go install github.com/3leaps/docpresser/cmd/docpresser@<version>` now reports that version instead of `dev`.
+
 ## [0.2.5] - 2026-12-03
 
 - New `js-host` driver runs a JavaScript ES-module subject under a selected environment: `node`, `deno`, `bun`, a page in a pinned `chrome-headless-shell` served with a strict Content-Security-Policy (`browser-strict-csp`) or one that also allows WebAssembly compilation (`browser-csp-wasm`), or a worker in a pinned workerd (`edge-isolate`). Every host runs under a supervisor that leads its own process group and kills that group when the host exits or the driver goes away. The handshake runs environment controls, each of which must give its expected result for the expected reason, and any failed control refuses the handshake. The facts line records the runtime facts the driver observes and the subject's load outcome; a subject that fails to load, or that the browser refuses by policy, answers every case `unsupported`. Variable stderr text is hex-encoded. A subject can run a digest-pinned package archive, read without `tar`. Bundled subjects are `baseline-jcs`, `canonprims-ts` and `yamlprims-ts`; the package archives are not in the repository. The driver runs on macOS and Linux and refuses to start on Windows. `make driver-js-host` runs its tests.

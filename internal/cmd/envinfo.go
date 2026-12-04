@@ -10,6 +10,8 @@ import (
 
 	"github.com/fulmenhq/gofulmen/appidentity"
 	"github.com/fulmenhq/gofulmen/crucible"
+
+	"github.com/3leaps/docpresser/internal/buildinfo"
 )
 
 func newEnvinfoCmd(identity *appidentity.Identity) *cobra.Command {
@@ -71,8 +73,5 @@ func newEnvinfoCmd(identity *appidentity.Identity) *cobra.Command {
 }
 
 func getVersionString() string {
-	if version != "" && version != "dev" {
-		return version
-	}
-	return "dev"
+	return buildinfo.Version()
 }
