@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/3leaps/docpresser/internal/buildinfo"
+
 	"github.com/fulmenhq/gofulmen/appidentity"
 )
 
@@ -77,4 +79,24 @@ func captureStdout(t *testing.T, fn func()) string {
 	_, _ = io.Copy(&buf, r)
 	_ = r.Close()
 	return buf.String()
+}
+
+// Without a link-time version the command prints the version evidence
+// records, not a separate default.
+func TestVersionCommand_UnlinkedMatchesBuildInfo(t *testing.T) {
+	SetVersionInfo("dev", "unknown", "unknown")
+	t.Cleanup(func() { SetVersionInfo("dev", "unknown", "unknown") })
+
+	cmd := newVersionCmd(&appidentity.Identity{BinaryName: "docpresser"})
+	out := captureStdout(t, func() {
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("version command returned error: %v", err)
+		}
+	})
+	if want := "docpresser " + buildinfo.Version() + "\n"; out != want {
+		t.Fatalf("expected %q, got %q", want, out)
+	}
+	if got := getVersionString(); got != buildinfo.Version() {
+		t.Fatalf("envinfo version %q differs from buildinfo %q", got, buildinfo.Version())
+	}
 }
