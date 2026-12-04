@@ -2,14 +2,17 @@
 
 ## [Unreleased]
 
-- `bind-corpus` binds only YAML records from a structcorpus checkout. Records of another format, such as the JSON records a newer corpus holds in its case index and hydrated manifest, are skipped instead of failing the bind. A YAML record whose `schema_version` is not `case/v1`, or a record with no `format`, fails the bind.
-- `make release-prepare-tag-message` drafts a new tag message from the release's dated `CHANGELOG.md` section, copied as written after the changelog passes its release guard. The draft carries a review-marker line that tagging refuses until it is deleted.
-- The release tag is an explicit input: every release target and script requires `DOCPRESSER_RELEASE_TAG` and no longer defaults it from `VERSION`. A generic `RELEASE_TAG`, even an empty one, is refused from the environment or the `make` command line before any other step runs.
-- The unused `package`, `package-sign`, `release-verify-keys` and `verify-release-key` targets and their packaging and key-export scripts are removed. Releases remain source-only signed tags.
-- `scripts/release-guard-tag-version.sh` checks the release tag input before it runs any git command, so a generic `RELEASE_TAG` is refused even outside a repository.
-- A `Verify release tag` workflow re-checks each pushed version tag. It binds to the tag object named by the push event, installs Decernor from a digest pinned in `config/release/decernor-ci-sha256.txt`, verifies the tag against the pin in its tagged commit, and requires GitHub to report the tag verified. It refuses a generic `RELEASE_TAG`.
-- docpresser hashes a driver's command and file arguments in chunks when it records the driver digest, instead of reading each file whole. On Linux a driver's recorded peak memory includes docpresser's own peak, so reading a large driver binary such as Node (over 100 MB) could make later drivers in the same process appear to exceed their memory limit and be recorded as out-of-memory kills. The digest is unchanged.
+## [0.2.5] - 2026-12-03
+
 - New `js-host` driver runs a JavaScript ES-module subject under a selected environment: `node`, `deno`, `bun`, a page in a pinned `chrome-headless-shell` served with a strict Content-Security-Policy (`browser-strict-csp`) or one that also allows WebAssembly compilation (`browser-csp-wasm`), or a worker in a pinned workerd (`edge-isolate`). Every host runs under a supervisor that leads its own process group and kills that group when the host exits or the driver goes away. The handshake runs environment controls, each of which must give its expected result for the expected reason, and any failed control refuses the handshake. The facts line records the runtime facts the driver observes and the subject's load outcome; a subject that fails to load, or that the browser refuses by policy, answers every case `unsupported`. Variable stderr text is hex-encoded. A subject can run a digest-pinned package archive, read without `tar`. Bundled subjects are `baseline-jcs`, `canonprims-ts` and `yamlprims-ts`; the package archives are not in the repository. The driver runs on macOS and Linux and refuses to start on Windows. `make driver-js-host` runs its tests.
+- docpresser hashes a driver's command and file arguments in chunks when it records the driver digest, instead of reading each file whole. On Linux a driver's recorded peak memory includes docpresser's own peak, so reading a large driver binary such as Node (over 100 MB) could make later drivers in the same process appear to exceed their memory limit and be recorded as out-of-memory kills. The digest is unchanged.
+- `bind-corpus` binds only YAML records from a structcorpus checkout. Records of another format, such as the JSON records a newer corpus holds in its case index and hydrated manifest, are skipped instead of failing the bind. A YAML record whose `schema_version` is not `case/v1`, or a record with no `format`, fails the bind.
+- The release tag is an explicit input: every release `make` target that takes a release tag requires `DOCPRESSER_RELEASE_TAG` and no longer defaults it from `VERSION`. Those targets refuse a generic `RELEASE_TAG`, even an empty one, from the environment or the `make` command line before any other step runs.
+- `scripts/release-guard-tag-version.sh` checks the release tag input before it runs any git command, so a generic `RELEASE_TAG` is refused even outside a repository.
+- `make release-prepare-tag-message` drafts a new tag message from the release's dated `CHANGELOG.md` section, copied as written after the changelog passes its release guard. The draft carries a review-marker line that tagging refuses until it is deleted.
+- A `Verify release tag` workflow re-checks each pushed version tag. It binds to the tag object named by the push event, installs Decernor from a digest pinned in `config/release/decernor-ci-sha256.txt`, verifies the tag against the pin in its tagged commit, and requires GitHub to report the tag verified. It refuses a generic `RELEASE_TAG`.
+- The unused `package`, `package-sign`, `release-verify-keys` and `verify-release-key` targets and their packaging and key-export scripts are removed. Releases remain source-only signed tags.
+- The public-surface scan builds its baseline configuration in a temporary directory at run time; no scan configuration is kept in the repository. A root `.yamllint` sets two-space indentation, matching the formatter.
 
 ## [0.2.4] - 2026-11-22
 
@@ -53,7 +56,8 @@
 - Add out-of-process containment supervision, line-delimited JSON driver execution, and schema-validated NDJSON evidence recording.
 - Add the independent four-axis verifier (`correctness`, `containment`, `migration_divergence`, `telemetry`), summary reporting, and Wave 1 YAML/JSON subject drivers.
 
-[Unreleased]: https://github.com/3leaps/docpresser/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/3leaps/docpresser/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/3leaps/docpresser/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/3leaps/docpresser/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/3leaps/docpresser/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/3leaps/docpresser/compare/v0.2.1...v0.2.2
