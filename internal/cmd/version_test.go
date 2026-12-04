@@ -2,14 +2,18 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"os"
 	"runtime/debug"
+	"strings"
 	"testing"
 
-	"github.com/3leaps/docpresser/internal/buildinfo"
-
 	"github.com/fulmenhq/gofulmen/appidentity"
+	"github.com/fulmenhq/gofulmen/logging"
+
+	"github.com/3leaps/docpresser/internal/buildinfo"
+	"github.com/3leaps/docpresser/internal/config"
 )
 
 func TestVersionCommand_Default(t *testing.T) {
@@ -118,7 +122,30 @@ func TestVersionOutputUsesModuleVersionWhenUnlinked(t *testing.T) {
 		t.Fatalf("extended output lacks module version: %q", out)
 	}
 
-	if got := getVersionString(); got != moduleVersion {
-		t.Fatalf("envinfo version %q, want %q", got, moduleVersion)
+	envOut := captureStderr(t, func() {
+		logger, err := logging.NewCLI(identity.BinaryName)
+		if err != nil {
+			t.Fatalf("logger init failed: %v", err)
+		}
+		Initialize(context.Background(), identity, logger, &config.Config{})
+		if err := newEnvinfoCmd(identity).Execute(); err != nil {
+			t.Fatalf("envinfo command returned error: %v", err)
+		}
+	})
+	var versionLine string
+	for _, line := range strings.Split(envOut, "\n") {
+		if strings.Contains(line, "\t  Version:     ") {
+			versionLine = line
+			break
+		}
+	}
+	if versionLine == "" {
+		t.Fatalf("envinfo output has no Version line: %q", envOut)
+	}
+	if !strings.Contains(versionLine, "\t  Version:     "+moduleVersion+"\t") {
+		t.Fatalf("envinfo displayed version is not %q: %q", moduleVersion, versionLine)
+	}
+	if !strings.Contains(versionLine, `"version": "`+moduleVersion+`"`) {
+		t.Fatalf("envinfo version field is not %q: %q", moduleVersion, versionLine)
 	}
 }
