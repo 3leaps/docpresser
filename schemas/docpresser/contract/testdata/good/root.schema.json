@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.3leaps.dev/docpresser/sample/1/root.schema.json",
+  "type": "object",
+  "required": [
+    "item"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "item": {
+      "$ref": "defs/item.schema.json"
+    },
+    "note": {
+      "$ref": "#/$defs/note"
+    }
+  },
+  "$defs": {
+    "note": {
+      "type": "string"
+    }
+  }
+}
