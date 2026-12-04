@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -10,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/santhosh-tekuri/jsonschema/v5"
 )
 
 func code(t *testing.T, err error) string {
@@ -166,9 +169,9 @@ func TestRegistryRefusesEditedAssets(t *testing.T) {
 // closure; registration refuses it before any artifact can name it.
 func TestRegistryRefusesSchemasOutsideTheContract(t *testing.T) {
 	for dir, want := range map[string]string{
-		"external":   "schema loading is disabled",
-		"escape":     "schema loading is disabled",
-		"metaschema": "outside its assets",
+		"external":   "is not one of the contract's assets",
+		"escape":     "is not one of the contract's assets",
+		"metaschema": "is not one of the contract's assets",
 		"dynamic":    "keyword /$dynamicRef is not allowed",
 		"nestedid":   "/properties/x/$id is only allowed at the file root",
 		"badid":      "$id must be",
@@ -178,13 +181,17 @@ func TestRegistryRefusesSchemasOutsideTheContract(t *testing.T) {
 		"draft7":     "$schema must be",
 		"stray":      "unused.schema.json is not reached",
 		"unknown":    "keyword /x-extra is not allowed",
-		// A $ref may not turn data or a schema-map container into a schema.
-		"refdefault":   "#/default as a schema",
-		"refexamples":  "#/examples/0 as a schema",
-		"refconst":     "#/const as a schema",
-		"refenum":      "#/enum/0 as a schema",
-		"refcontainer": "#/properties as a schema",
-		"refdefs":      "#/$defs as a schema",
+		// A $ref may only target a location checked as a schema, including
+		// references the compiler resolves and then discards.
+		"refdefault":    "does not target a location checked as a schema",
+		"refexamples":   "does not target a location checked as a schema",
+		"refconst":      "does not target a location checked as a schema",
+		"refenum":       "does not target a location checked as a schema",
+		"refcontainer":  "does not target a location checked as a schema",
+		"refdefs":       "does not target a location checked as a schema",
+		"crossdefs":     "is not one of the contract's assets",
+		"crossdefault":  "does not target a location checked as a schema",
+		"contentschema": "keyword /content",
 	} {
 		_, err := NewRegistry(entryFor(t, dir))
 		if err == nil {
@@ -193,6 +200,39 @@ func TestRegistryRefusesSchemasOutsideTheContract(t *testing.T) {
 		}
 		if got := code(t, err); got != CodeMalformed || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want %s containing %q", dir, err, CodeMalformed, want)
+		}
+	}
+}
+
+// The compiled-graph audit is a second layer behind the source $ref check;
+// exercise it directly on graphs the source check would have refused.
+func TestWalkCompiledRefusesUncheckedLocations(t *testing.T) {
+	base := SchemaBaseURL + "sample/1/"
+	for dir, want := range map[string]string{
+		"metaschema": "outside its assets",
+		"refdefault": "#/default as a schema",
+		"refdefs":    "#/$defs as a schema",
+	} {
+		data, err := fixtures.ReadFile("testdata/" + dir + "/root.schema.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ap, err := checkAssetPolicy("root.schema.json", data, base+"root.schema.json")
+		if err != nil {
+			t.Fatalf("%s: policy: %v", dir, err)
+		}
+		compiler := jsonschema.NewCompiler()
+		compiler.Draft = jsonschema.Draft2020
+		if err := compiler.AddResource(base+"root.schema.json", bytes.NewReader(data)); err != nil {
+			t.Fatal(err)
+		}
+		v, err := compiler.Compile(base + "root.schema.json")
+		if err != nil {
+			t.Fatalf("%s: compile: %v", dir, err)
+		}
+		err = walkCompiled(sampleID, v, map[string]map[string]bool{base + "root.schema.json": ap.checked}, map[string]bool{})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", dir, err, want)
 		}
 	}
 }

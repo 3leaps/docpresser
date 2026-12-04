@@ -186,17 +186,22 @@ func (c *Contract) compile(roots []string) error {
 	}
 	assetURL := map[string]string{}
 	checked := map[string]map[string]bool{}
+	policies := map[string]*assetPolicy{}
 	for _, a := range c.assets {
 		assetLoc := base + a.Name
-		locations, err := checkAssetPolicy(a.Name, a.Data, assetLoc)
+		ap, err := checkAssetPolicy(a.Name, a.Data, assetLoc)
 		if err != nil {
 			return err
 		}
-		checked[assetLoc] = locations
+		checked[assetLoc] = ap.checked
+		policies[assetLoc] = ap
 		if err := compiler.AddResource(assetLoc, bytes.NewReader(a.Data)); err != nil {
 			return refuse(CodeMalformed, "contract %s asset %s: %v", c.id, a.Name, err)
 		}
 		assetURL[assetLoc] = a.Name
+	}
+	if err := checkRefs(c.id, policies, assetURL); err != nil {
+		return err
 	}
 	reached := map[string]bool{}
 	for _, root := range roots {
