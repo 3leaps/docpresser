@@ -30,30 +30,27 @@ func TestPackV1SemanticVectorsOracleReader(t *testing.T) {
 		t.Skip("pack/1 vectors are recorded by the pack reader")
 	}
 	packC := lookup(t, contracts.PackV1)
-	var file struct {
-		Contract string `json:"contract"`
-		About    string `json:"about"`
-		Vectors  []struct {
-			Name   string          `json:"name"`
-			NDJSON string          `json:"ndjson"`
-			Want   json.RawMessage `json:"want"`
-		} `json:"vectors"`
-	}
-	semvec.Load(t, contracts.PackV1, &file)
-	if len(file.Vectors) == 0 {
-		t.Fatal("no pack/1 vectors")
-	}
+	file := semvec.Load[struct {
+		Name   string          `json:"name"`
+		NDJSON string          `json:"ndjson"`
+		Fill   int             `json:"fill,omitempty"`
+		Want   json.RawMessage `json:"want"`
+	}](t, contracts.PackV1)
 	for _, v := range file.Vectors {
 		var got struct {
 			Cases   any  `json:"cases,omitempty"`
 			Refused bool `json:"refused,omitempty"`
 		}
-		if cases, err := parseCases(packC, []byte(v.NDJSON)); err != nil {
+		ndjson, err := semvec.Expand(v.NDJSON, v.Fill)
+		if err != nil {
+			t.Fatalf("%s: %v", v.Name, err)
+		}
+		if cases, err := parseCases(packC, []byte(ndjson)); err != nil {
 			got.Refused = true
 		} else {
 			got.Cases = cases
 		}
-		ok, gotJSON, err := semvec.Equal(got, v.Want)
+		ok, gotJSON, err := semvec.Equal(got, v.Want, v.Fill)
 		if err != nil {
 			t.Fatalf("%s: %v", v.Name, err)
 		}
@@ -63,14 +60,8 @@ func TestPackV1SemanticVectorsOracleReader(t *testing.T) {
 	}
 }
 
-// comparatorVectors is the vector file of comparator/1: cases, subjects and
+// comparatorVector is one comparator/1 vector: cases, subjects and
 // observations, and the report sections the comparison rules produce.
-type comparatorVectors struct {
-	Contract string             `json:"contract"`
-	About    string             `json:"about"`
-	Vectors  []comparatorVector `json:"vectors"`
-}
-
 type comparatorVector struct {
 	Name         string              `json:"name"`
 	Cases        []json.RawMessage   `json:"cases"`
@@ -104,11 +95,7 @@ type comparatorOutcome struct {
 func TestComparatorV1SemanticVectors(t *testing.T) {
 	packC := lookup(t, contracts.PackV1)
 	obsC := lookup(t, contracts.ObservationV1)
-	var file comparatorVectors
-	semvec.Load(t, contracts.ComparatorV1, &file)
-	if file.Contract != contracts.ComparatorV1.String() {
-		t.Fatalf("vector file names contract %q", file.Contract)
-	}
+	file := semvec.Load[comparatorVector](t, contracts.ComparatorV1)
 	seen := map[string]bool{}
 	for i := range file.Vectors {
 		v := &file.Vectors[i]
@@ -149,14 +136,14 @@ func TestComparatorV1SemanticVectors(t *testing.T) {
 		}
 
 		if semvec.Bootstrapping() {
-			raw, err := semvec.Marshal(got, "")
+			raw, err := semvec.Outcome(got, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
 			v.Want = raw
 			continue
 		}
-		ok, gotJSON, err := semvec.Equal(got, v.Want)
+		ok, gotJSON, err := semvec.Equal(got, v.Want, 0)
 		if err != nil {
 			t.Fatalf("%s: %v", v.Name, err)
 		}

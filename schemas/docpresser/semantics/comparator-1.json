@@ -1361,6 +1361,334 @@
       }
     },
     {
+      "name": "refused_bounded: matching phase",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded",
+            "error_phase": "limit"
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "error_phase": "limit"
+        }
+      ],
+      "want": {
+        "verdict": "pass",
+        "correctness": {
+          "verdict": "pass",
+          "passed": 1,
+          "failed": 0,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "not_applicable",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": []
+      }
+    },
+    {
+      "name": "refused_bounded: other phase",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded",
+            "error_phase": "limit"
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "error_phase": "structure"
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "not_applicable",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "correctness",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "error_phase_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "refused_bounded: other phase on error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded",
+            "error_phase": "limit"
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "error_phase": "syntax"
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "not_applicable",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "correctness",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "error_phase_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "refused_bounded: phase expected, none observed",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded",
+            "error_phase": "limit"
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "pass",
+        "correctness": {
+          "verdict": "pass",
+          "passed": 1,
+          "failed": 0,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "not_applicable",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": []
+      }
+    },
+    {
+      "name": "reject: matching phase on refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "reject",
+            "error_phase": "syntax"
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "error_phase": "syntax"
+        }
+      ],
+      "want": {
+        "verdict": "pass",
+        "correctness": {
+          "verdict": "pass",
+          "passed": 1,
+          "failed": 0,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "not_applicable",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": []
+      }
+    },
+    {
       "name": "reject: phase observed, none expected",
       "cases": [
         {
@@ -3906,6 +4234,832 @@
           "input_bytes": 3,
           "status": "ok",
           "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "pass",
+        "correctness": {
+          "verdict": "pass",
+          "passed": 1,
+          "failed": 0,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "refused_bounded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": []
+      }
+    },
+    {
+      "name": "budgets: rss over the budget on containment",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0,
+          "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budgets: rss within the budget on containment",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 100,
+          "exit_code": 0,
+          "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "want": {
+        "verdict": "pass",
+        "correctness": {
+          "verdict": "pass",
+          "passed": 1,
+          "failed": 0,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "refused_bounded",
+          "refused_bounded": 1,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": []
+      }
+    },
+    {
+      "name": "budgets: rss over the budget on migration_divergence",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0,
+          "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budgets: rss within the budget on migration_divergence",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 100,
+          "exit_code": 0,
+          "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "want": {
+        "verdict": "pass",
+        "correctness": {
+          "verdict": "pass",
+          "passed": 1,
+          "failed": 0,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "refused_bounded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": []
+      }
+    },
+    {
+      "name": "budgets: rss over the budget on a refused_bounded observation",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budgets: rss over the budget on a error observation",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budgets: amplification 7/3 over 2.3331",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.3331
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budgets: amplification 7/3 at its own float value",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.3333333333333335
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "pass",
+        "correctness": {
+          "verdict": "pass",
+          "passed": 1,
+          "failed": 0,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "refused_bounded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": []
+      }
+    },
+    {
+      "name": "budgets: amplification 7/3 one ulp over the budget",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.333333333333333
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budgets: wall budget too large for nanoseconds",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_wall_ms": 9223372036855
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "pass",
+        "correctness": {
+          "verdict": "pass",
+          "passed": 1,
+          "failed": 0,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "refused_bounded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": []
+      }
+    },
+    {
+      "name": "budgets: largest wall budget in nanoseconds, exceeded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_wall_ms": 9223372036854
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 9223372036854775807,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budgets: largest wall budget in nanoseconds, at the budget",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_wall_ms": 9223372036854
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 9223372036854000000,
           "peak_rss_bytes": 1024,
           "exit_code": 0
         }

@@ -1879,6 +1879,119 @@
       "want": {
         "refused": true
       }
+    },
+    {
+      "name": "description of 65536 bytes",
+      "ndjson": "{\"case_id\":\"c1\",\"format\":\"yaml\",\"axis\":\"correctness\",\"profile\":\"p\",\"operation\":\"load_value\",\"input_path\":\"inputs/c1.yaml\",\"input_sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"input_bytes\":3,\"expected\":{\"outcome\":\"accept\"},\"description\":\"@FILL@\"}\n",
+      "fill": 65536,
+      "want": {
+        "cases": [
+          {
+            "case_id": "c1",
+            "format": "yaml",
+            "axis": "correctness",
+            "profile": "p",
+            "operation": "load_value",
+            "input_path": "inputs/c1.yaml",
+            "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "input_bytes": 3,
+            "expected": {
+              "outcome": "accept"
+            },
+            "description": "@FILL@"
+          }
+        ]
+      }
+    },
+    {
+      "name": "description of 1 MiB",
+      "ndjson": "{\"case_id\":\"c1\",\"format\":\"yaml\",\"axis\":\"correctness\",\"profile\":\"p\",\"operation\":\"load_value\",\"input_path\":\"inputs/c1.yaml\",\"input_sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"input_bytes\":3,\"expected\":{\"outcome\":\"accept\"},\"description\":\"@FILL@\"}\n",
+      "fill": 1048576,
+      "want": {
+        "cases": [
+          {
+            "case_id": "c1",
+            "format": "yaml",
+            "axis": "correctness",
+            "profile": "p",
+            "operation": "load_value",
+            "input_path": "inputs/c1.yaml",
+            "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "input_bytes": 3,
+            "expected": {
+              "outcome": "accept"
+            },
+            "description": "@FILL@"
+          }
+        ]
+      }
+    },
+    {
+      "name": "record of exactly 4 MiB",
+      "ndjson": "{\"case_id\":\"c1\",\"format\":\"yaml\",\"axis\":\"correctness\",\"profile\":\"p\",\"operation\":\"load_value\",\"input_path\":\"inputs/c1.yaml\",\"input_sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"input_bytes\":3,\"expected\":{\"outcome\":\"accept\"},\"description\":\"@FILL@\"}\n",
+      "fill": 4194035,
+      "want": {
+        "cases": [
+          {
+            "case_id": "c1",
+            "format": "yaml",
+            "axis": "correctness",
+            "profile": "p",
+            "operation": "load_value",
+            "input_path": "inputs/c1.yaml",
+            "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "input_bytes": 3,
+            "expected": {
+              "outcome": "accept"
+            },
+            "description": "@FILL@"
+          }
+        ]
+      }
+    },
+    {
+      "name": "record one byte over 4 MiB refused",
+      "ndjson": "{\"case_id\":\"c1\",\"format\":\"yaml\",\"axis\":\"correctness\",\"profile\":\"p\",\"operation\":\"load_value\",\"input_path\":\"inputs/c1.yaml\",\"input_sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"input_bytes\":3,\"expected\":{\"outcome\":\"accept\"},\"description\":\"@FILL@\"}\n",
+      "fill": 4194036,
+      "want": {
+        "refused": true
+      }
+    },
+    {
+      "name": "record of exactly 4 MiB after a small record",
+      "ndjson": "{\"case_id\":\"c0\",\"format\":\"yaml\",\"axis\":\"correctness\",\"profile\":\"p\",\"operation\":\"load_value\",\"input_path\":\"inputs/c0.yaml\",\"input_sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"input_bytes\":3,\"expected\":{\"outcome\":\"accept\"}}\n{\"case_id\":\"c1\",\"format\":\"yaml\",\"axis\":\"correctness\",\"profile\":\"p\",\"operation\":\"load_value\",\"input_path\":\"inputs/c1.yaml\",\"input_sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"input_bytes\":3,\"expected\":{\"outcome\":\"accept\"},\"description\":\"@FILL@\"}\n",
+      "fill": 4194035,
+      "want": {
+        "cases": [
+          {
+            "case_id": "c0",
+            "format": "yaml",
+            "axis": "correctness",
+            "profile": "p",
+            "operation": "load_value",
+            "input_path": "inputs/c0.yaml",
+            "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "input_bytes": 3,
+            "expected": {
+              "outcome": "accept"
+            }
+          },
+          {
+            "case_id": "c1",
+            "format": "yaml",
+            "axis": "correctness",
+            "profile": "p",
+            "operation": "load_value",
+            "input_path": "inputs/c1.yaml",
+            "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "input_bytes": 3,
+            "expected": {
+              "outcome": "accept"
+            },
+            "description": "@FILL@"
+          }
+        ]
+      }
     }
   ]
 }

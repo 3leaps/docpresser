@@ -139,7 +139,10 @@ is pinned by semantic vectors in `schemas/docpresser/semantics/`: inputs and
 what each revision yields for them, with the file's digest pinned in the
 registry. The pack reader, the oracle's own case reader and the oracle's
 comparison are tested against them. The registry holds one revision of each
-such component, and a change that alters a vector needs a new revision.
+such component. The vectors are not part of the contract digest: an artifact
+records the revision only, so a reader cannot tell whether the behavior behind
+a revision changed. The rule that a change altering a vector needs a new
+revision is kept by review of the pinned digest, not enforced mechanically.
 Vectors detect drift; they do not prove the rules correct.
 
 Run manifests and reports record a coordinator SHA-256 that the process

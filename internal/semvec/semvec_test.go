@@ -1,0 +1,84 @@
+package semvec
+
+import (
+	"strings"
+	"testing"
+
+	contracts "github.com/3leaps/docpresser/schemas/docpresser"
+)
+
+type vec struct {
+	Name string `json:"name"`
+}
+
+func TestParseAcceptsAVectorFile(t *testing.T) {
+	doc := `{"contract":"docpresser.comparator/1","about":"a","vectors":[{"name":"v"}]}` + "\n \t\n"
+	f, err := Parse[vec](contracts.ComparatorV1, []byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Vectors) != 1 || f.Vectors[0].Name != "v" {
+		t.Fatalf("parsed %+v", f)
+	}
+}
+
+func TestParseRefuses(t *testing.T) {
+	head := `{"contract":"docpresser.comparator/1","about":"a",`
+	for name, tc := range map[string]struct{ doc, want string }{
+		"empty vectors":         {head + `"vectors":[]}`, "no vectors"},
+		"null vectors":          {head + `"vectors":null}`, "no vectors"},
+		"omitted vectors":       {`{"contract":"docpresser.comparator/1","about":"a"}`, "no vectors"},
+		"closing bracket after": {head + `"vectors":[{"name":"v"}]}]`, "data after the document"},
+		"closing brace after":   {head + `"vectors":[{"name":"v"}]}}`, "data after the document"},
+		"second document":       {head + `"vectors":[{"name":"v"}]}{}`, "data after the document"},
+		"other contract":        {`{"contract":"docpresser.pack/1","about":"a","vectors":[{"name":"v"}]}`, "names contract"},
+		"unknown member":        {head + `"vectors":[{"name":"v","x":1}]}`, "unknown field"},
+		"empty file":            {``, "EOF"},
+	} {
+		_, err := Parse[vec](contracts.ComparatorV1, []byte(tc.doc))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+func TestExpand(t *testing.T) {
+	if got, err := Expand("a"+Fill+"b", 3); err != nil || got != "axxxb" {
+		t.Fatalf("Expand: %q, %v", got, err)
+	}
+	if got, err := Expand("ab", 0); err != nil || got != "ab" {
+		t.Fatalf("Expand without fill: %q, %v", got, err)
+	}
+	for _, tc := range []struct {
+		s string
+		n int
+	}{{"ab", 2}, {Fill + Fill, 2}, {Fill, 0}, {Fill, -1}} {
+		if _, err := Expand(tc.s, tc.n); err == nil {
+			t.Errorf("Expand(%q, %d) accepted", tc.s, tc.n)
+		}
+	}
+}
+
+func TestOutcomeCollapsesTheFill(t *testing.T) {
+	got, err := Outcome(map[string]string{"d": "xxxx"}, 4)
+	if err != nil || string(got) != `{"d":"`+Fill+`"}` {
+		t.Fatalf("Outcome: %s, %v", got, err)
+	}
+	if got, err := Outcome(map[string]bool{"refused": true}, 4); err != nil || string(got) != `{"refused":true}` {
+		t.Fatalf("Outcome without the filled run: %s, %v", got, err)
+	}
+	ok, _, err := Equal(map[string]string{"d": "xxxx"}, []byte(`{ "d": "`+Fill+`" }`), 4)
+	if err != nil || !ok {
+		t.Fatalf("Equal: %v, %v", ok, err)
+	}
+}
+
+func TestMarshalIsASCII(t *testing.T) {
+	got, err := Marshal("\u00e9\u2028<\U0001F600", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"\u00e9\u2028<\ud83d\ude00"`; string(got) != want {
+		t.Fatalf("Marshal: %s, want %s", got, want)
+	}
+}

@@ -8,17 +8,13 @@ import (
 	contracts "github.com/3leaps/docpresser/schemas/docpresser"
 )
 
-// packVectors is the vector file of pack/1: case records and what reading
-// them yields. The oracle replays the same vectors through its own reader.
-type packVectors struct {
-	Contract string       `json:"contract"`
-	About    string       `json:"about"`
-	Vectors  []packVector `json:"vectors"`
-}
-
+// packVector is one pack/1 vector: a cases.ndjson body (with Fill bytes in
+// place of its placeholder) and what reading it yields. The oracle replays
+// the same vectors through its own reader.
 type packVector struct {
 	Name   string          `json:"name"`
 	NDJSON string          `json:"ndjson"`
+	Fill   int             `json:"fill,omitempty"`
 	Want   json.RawMessage `json:"want"`
 }
 
@@ -34,11 +30,7 @@ func TestPackV1SemanticVectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var file packVectors
-	semvec.Load(t, contracts.PackV1, &file)
-	if file.Contract != contracts.PackV1.String() {
-		t.Fatalf("vector file names contract %q", file.Contract)
-	}
+	file := semvec.Load[packVector](t, contracts.PackV1)
 	seen := map[string]bool{}
 	for i := range file.Vectors {
 		v := &file.Vectors[i]
@@ -46,21 +38,25 @@ func TestPackV1SemanticVectors(t *testing.T) {
 			t.Fatalf("vector %d: name %q is empty or repeated", i, v.Name)
 		}
 		seen[v.Name] = true
+		ndjson, err := semvec.Expand(v.NDJSON, v.Fill)
+		if err != nil {
+			t.Fatalf("%s: %v", v.Name, err)
+		}
 		var got packOutcome
-		if cases, err := ParseCasesNDJSON(packC, []byte(v.NDJSON)); err != nil {
+		if cases, err := ParseCasesNDJSON(packC, []byte(ndjson)); err != nil {
 			got.Refused = true
 		} else {
 			got.Cases = cases
 		}
 		if semvec.Bootstrapping() {
-			raw, err := semvec.Marshal(got, "")
+			raw, err := semvec.Outcome(got, v.Fill)
 			if err != nil {
 				t.Fatal(err)
 			}
 			v.Want = raw
 			continue
 		}
-		ok, gotJSON, err := semvec.Equal(got, v.Want)
+		ok, gotJSON, err := semvec.Equal(got, v.Want, v.Fill)
 		if err != nil {
 			t.Fatalf("%s: %v", v.Name, err)
 		}

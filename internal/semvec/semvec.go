@@ -5,10 +5,13 @@ package semvec
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -26,10 +29,39 @@ const BootstrapEnv = "DOCPRESSER_BOOTSTRAP_SEMANTICS"
 // Bootstrapping reports whether vector tests record instead of compare.
 func Bootstrapping() bool { return os.Getenv(BootstrapEnv) == "1" }
 
-// Load decodes the vectors of id into v, refusing unknown members. Normally it
-// reads the embedded file through its pin; while bootstrapping it reads the
-// source file, whose digest is expected to differ.
-func Load(t testing.TB, id contract.ID, v any) {
+// File is a vector file: the contract revision it pins and its vectors.
+type File[V any] struct {
+	Contract string `json:"contract"`
+	About    string `json:"about"`
+	Vectors  []V    `json:"vectors"`
+}
+
+// Parse decodes a vector file of id. It refuses unknown members, data after
+// the document, a file naming another contract, and a file with no vectors.
+func Parse[V any](id contract.ID, data []byte) (*File[V], error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var f File[V]
+	if err := dec.Decode(&f); err != nil {
+		return nil, fmt.Errorf("%s vectors: %w", id, err)
+	}
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%s vectors: data after the document", id)
+	}
+	if f.Contract != id.String() {
+		return nil, fmt.Errorf("%s vectors: file names contract %q", id, f.Contract)
+	}
+	if len(f.Vectors) == 0 {
+		return nil, fmt.Errorf("%s vectors: no vectors", id)
+	}
+	return &f, nil
+}
+
+// Load reads and parses the vector file of id. Normally it reads the embedded
+// file through its pin; while bootstrapping it reads the source file, whose
+// digest is expected to differ.
+func Load[V any](t testing.TB, id contract.ID) *File[V] {
 	t.Helper()
 	var data []byte
 	var err error
@@ -41,14 +73,27 @@ func Load(t testing.TB, id contract.ID, v any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		t.Fatalf("%s vectors: %v", id, err)
+	f, err := Parse[V](id, data)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if dec.More() {
-		t.Fatalf("%s vectors: data after the value", id)
+	return f
+}
+
+// Fill is the placeholder a vector's fill count expands.
+const Fill = "@FILL@"
+
+// Expand replaces the single Fill placeholder in s with n bytes of 'x'. A
+// vector with no fill (n == 0) must not contain the placeholder. Fill keeps
+// records at size limits out of the committed file.
+func Expand(s string, n int) (string, error) {
+	switch c := strings.Count(s, Fill); {
+	case n < 0:
+		return "", fmt.Errorf("negative fill %d", n)
+	case n == 0 && c != 0, n > 0 && c != 1:
+		return "", fmt.Errorf("fill %d with %d placeholders", n, c)
 	}
+	return strings.Replace(s, Fill, strings.Repeat("x", n), 1), nil
 }
 
 // Write records v as the vector file of id, as ASCII-only indented JSON, and
@@ -94,9 +139,21 @@ func Marshal(v any, indent string) ([]byte, error) {
 	return out, nil
 }
 
-// Equal reports whether got encodes to the same compact JSON as want.
-func Equal(got any, want json.RawMessage) (bool, string, error) {
-	g, err := Marshal(got, "")
+// Outcome encodes got compactly, as a vector's want. For a vector with fill,
+// a run of the filled bytes in the outcome (a decoded record holds it; a
+// refusal does not) is written back as the placeholder so the want stays
+// small.
+func Outcome(got any, fill int) ([]byte, error) {
+	b, err := Marshal(got, "")
+	if err != nil || fill == 0 {
+		return b, err
+	}
+	return bytes.Replace(b, []byte(strings.Repeat("x", fill)), []byte(Fill), 1), nil
+}
+
+// Equal reports whether got's outcome is the same compact JSON as want.
+func Equal(got any, want json.RawMessage, fill int) (bool, string, error) {
+	g, err := Outcome(got, fill)
 	if err != nil {
 		return false, "", err
 	}

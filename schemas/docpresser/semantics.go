@@ -16,7 +16,10 @@ import (
 // semantics/<component>-<revision>.json, whose digest is pinned below. A
 // change that alters a vector needs a new revision. Like the contract
 // digests, a working revision's vectors change until the release that first
-// ships it, and never after.
+// ships it, and never after. Unlike schema assets, the vectors are not part of
+// the contract digest: an artifact records the revision only, so a vector
+// change under an unchanged revision is not visible to readers. That rule is
+// held by review of the pin, not enforced mechanically.
 //
 //go:embed semantics
 var semanticsFS embed.FS
@@ -25,8 +28,8 @@ var semanticsFS embed.FS
 var semantics fs.FS = semanticsFS
 
 const (
-	packV1VectorsSHA256       = "39a3df5d82c202b33b095f482f8a32bb8fc644070f69a331cb546f5644656bb1"
-	comparatorV1VectorsSHA256 = "baedd33be6113d9f73e4f422b02178850a706eef7374e6d20dfb39eb9ca0079a"
+	packV1VectorsSHA256       = "d3d35c8757ed9d23023ebf6fab81a27320534e10f55f968f0108f93ae8b634f3"
+	comparatorV1VectorsSHA256 = "47024753bd71b4be70e4a62e29d866d6c63a1932ede17108957df0672ced77af"
 )
 
 // semanticComponents are the components whose revisions carry Go behavior.
