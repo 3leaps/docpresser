@@ -31,8 +31,8 @@ var embedded embed.FS
 var files fs.FS = embedded
 
 var pins = map[contract.ID]string{
-	{Component: "pack", Revision: 1}:       "61bcd0be5a890916fd457f4f5416e565d175a8e401033d20f85bb29417c2c521",
-	{Component: "comparator", Revision: 1}: "857934c436b7a16ef343253bc14faed10d51ab15bf894a363118f2c06f58a3ac",
+	{Component: "pack", Revision: 1}:       "27e977dbaf4ed0195cec20dffb6062f018b9e6006b93378832f4c6ee47fe79d1",
+	{Component: "comparator", Revision: 1}: "3178129bd4e8ff12affe71588edbc4b923fdfb30b8e2d1cb4baa28f66478be64",
 }
 
 // Components are the components whose revisions carry Go behavior. The

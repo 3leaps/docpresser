@@ -4,6 +4,7 @@ package semvec
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,6 +83,21 @@ func Load[V any](t testing.TB, id contract.ID) *File[V] {
 
 // Fill is the placeholder a vector's fill count expands.
 const Fill = "@FILL@"
+
+// Body returns the cases.ndjson bytes of a pack vector: the decoded hex when
+// bytesHex is set (for bodies that are not valid UTF-8 and so cannot be a JSON
+// string), otherwise ndjson with its fill expanded. A vector sets one or the
+// other, and fill only with ndjson.
+func Body(ndjson, bytesHex string, fill int) ([]byte, error) {
+	if bytesHex == "" {
+		s, err := Expand(ndjson, fill)
+		return []byte(s), err
+	}
+	if ndjson != "" || fill != 0 {
+		return nil, fmt.Errorf("a vector with bytes_hex sets no ndjson and no fill")
+	}
+	return hex.DecodeString(bytesHex)
+}
 
 // Expand replaces the single Fill placeholder in s with n bytes of 'x'. A
 // vector with no fill (n == 0) must not contain the placeholder. Fill keeps

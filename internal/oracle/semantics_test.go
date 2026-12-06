@@ -31,21 +31,22 @@ func TestPackV1SemanticVectorsOracleReader(t *testing.T) {
 	}
 	packC := lookup(t, contracts.PackV1)
 	file := semvec.Load[struct {
-		Name   string          `json:"name"`
-		NDJSON string          `json:"ndjson"`
-		Fill   int             `json:"fill,omitempty"`
-		Want   json.RawMessage `json:"want"`
+		Name     string          `json:"name"`
+		NDJSON   string          `json:"ndjson"`
+		BytesHex string          `json:"bytes_hex,omitempty"`
+		Fill     int             `json:"fill,omitempty"`
+		Want     json.RawMessage `json:"want"`
 	}](t, contracts.PackV1)
 	for _, v := range file.Vectors {
 		var got struct {
 			Cases   any  `json:"cases,omitempty"`
 			Refused bool `json:"refused,omitempty"`
 		}
-		ndjson, err := semvec.Expand(v.NDJSON, v.Fill)
+		body, err := semvec.Body(v.NDJSON, v.BytesHex, v.Fill)
 		if err != nil {
 			t.Fatalf("%s: %v", v.Name, err)
 		}
-		if cases, err := parseCases(packC, []byte(ndjson)); err != nil {
+		if cases, err := parseCases(packC, body); err != nil {
 			got.Refused = true
 		} else {
 			got.Cases = cases

@@ -12,10 +12,11 @@ import (
 // place of its placeholder) and what reading it yields. The oracle replays
 // the same vectors through its own reader.
 type packVector struct {
-	Name   string          `json:"name"`
-	NDJSON string          `json:"ndjson"`
-	Fill   int             `json:"fill,omitempty"`
-	Want   json.RawMessage `json:"want"`
+	Name     string          `json:"name"`
+	NDJSON   string          `json:"ndjson"`
+	BytesHex string          `json:"bytes_hex,omitempty"`
+	Fill     int             `json:"fill,omitempty"`
+	Want     json.RawMessage `json:"want"`
 }
 
 // packOutcome is what reading one cases.ndjson yields: the decoded cases, or
@@ -38,12 +39,12 @@ func TestPackV1SemanticVectors(t *testing.T) {
 			t.Fatalf("vector %d: name %q is empty or repeated", i, v.Name)
 		}
 		seen[v.Name] = true
-		ndjson, err := semvec.Expand(v.NDJSON, v.Fill)
+		body, err := semvec.Body(v.NDJSON, v.BytesHex, v.Fill)
 		if err != nil {
 			t.Fatalf("%s: %v", v.Name, err)
 		}
 		var got packOutcome
-		if cases, err := ParseCasesNDJSON(packC, []byte(ndjson)); err != nil {
+		if cases, err := ParseCasesNDJSON(packC, body); err != nil {
 			got.Refused = true
 		} else {
 			got.Cases = cases

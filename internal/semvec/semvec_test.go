@@ -123,3 +123,20 @@ func TestFormatRoundTrips(t *testing.T) {
 		t.Fatalf("round trip: %+v, %v", back, err)
 	}
 }
+
+func TestBody(t *testing.T) {
+	if b, err := Body("", "ff0a", 0); err != nil || string(b) != "\xff\n" {
+		t.Fatalf("Body hex: %q, %v", b, err)
+	}
+	if b, err := Body("a"+Fill, "", 2); err != nil || string(b) != "axx" {
+		t.Fatalf("Body ndjson: %q, %v", b, err)
+	}
+	for _, tc := range []struct {
+		nd, hx string
+		n      int
+	}{{"a", "ff", 0}, {"", "ff", 1}, {"", "zz", 0}, {"", "f", 0}} {
+		if _, err := Body(tc.nd, tc.hx, tc.n); err == nil {
+			t.Errorf("Body(%q, %q, %d) accepted", tc.nd, tc.hx, tc.n)
+		}
+	}
+}
