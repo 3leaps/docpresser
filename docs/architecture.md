@@ -118,13 +118,13 @@ contracts are a fixed registry built into each release, and a reader refuses an
 artifact whose contract is unknown, whose digest differs from the registry's,
 or that belongs to another component.
 
-| Component | Records |
-| --- | --- |
-| `pack` (`pack.json`, `cases.ndjson` records) | its own contract and the `comparator` contract its expectations target |
-| `comparator` | behavior only: the oracle's comparison rules |
-| `observation` (`observations.ndjson` records) | nothing; the run manifest binds their contract |
-| `run-manifest` | its own contract; the pack's digest and contract; the observations' digest, count and contract; the driver protocol, overall and per subject |
-| `verification-report` | its own contract; each input's digest and contract as read; the comparator contract; the verifier build |
+| Component                                     | Records                                                                                                                                      |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pack` (`pack.json`, `cases.ndjson` records)  | its own contract and the `comparator` contract its expectations target                                                                       |
+| `comparator`                                  | behavior only: the oracle's comparison rules                                                                                                 |
+| `observation` (`observations.ndjson` records) | nothing; the run manifest binds their contract                                                                                               |
+| `run-manifest`                                | its own contract; the pack's digest and contract; the observations' digest, count and contract; the driver protocol, overall and per subject |
+| `verification-report`                         | its own contract; each input's digest and contract as read; the comparator contract; the verifier build                                      |
 
 Each contract states which input contracts it may read. Artifacts are decoded
 strictly: a repeated member name at any depth, invalid UTF-8, an escaped
