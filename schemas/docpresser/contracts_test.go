@@ -96,8 +96,7 @@ func TestPackV1Schema(t *testing.T) {
 		"comparator not a comparator": {packDoc("docpresser.pack/1", packV1SHA256, "docpresser.pack/1", comparatorV1SHA256), "pack.schema.json"},
 		"legacy field":                {strings.Replace(packDoc("docpresser.pack/1", packV1SHA256, "docpresser.comparator/1", comparatorV1SHA256), `"state"`, `"schema_sha256":"`+hexA+`","state"`, 1), "pack.schema.json"},
 	} {
-		var v map[string]any
-		if err := c.Decode("pack.schema.json", []byte(tc.doc), &v); err == nil || codeOf(err) != contract.CodeArtifactInvalid || !strings.Contains(err.Error(), tc.want) {
+		if err := c.Check("pack.schema.json", []byte(tc.doc)); err == nil || codeOf(err) != contract.CodeArtifactInvalid || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v", name, err)
 		}
 	}
@@ -171,6 +170,7 @@ func TestReadCompatibility(t *testing.T) {
 	}
 	all := []contract.ID{PackV1, ComparatorV1, ObservationV1, RunManifestV1, VerificationReportV1}
 	allowed := map[contract.ID]map[contract.ID]bool{
+		PackV1:               {ComparatorV1: true},
 		RunManifestV1:        {PackV1: true, ObservationV1: true},
 		VerificationReportV1: {PackV1: true, ObservationV1: true, RunManifestV1: true, ComparatorV1: true},
 	}

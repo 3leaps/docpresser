@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -286,10 +287,11 @@ func ValidateCase(c model.PackCase) error {
 	return nil
 }
 
+// validateRelativeInputPath accepts a clean slash-separated path under
+// inputs/ with no ".." and no backslash, on every platform.
 func validateRelativeInputPath(p string) error {
-	clean := filepath.ToSlash(filepath.Clean(p))
-	if clean != p || !strings.HasPrefix(p, "inputs/") || strings.Contains(p, "..") {
-		return fmt.Errorf("input path %q must be a clean relative path under inputs/", p)
+	if strings.ContainsRune(p, '\\') || path.Clean(p) != p || !strings.HasPrefix(p, "inputs/") || strings.Contains(p, "..") {
+		return fmt.Errorf("input path %q must be a clean slash-separated relative path under inputs/", p)
 	}
 	return nil
 }

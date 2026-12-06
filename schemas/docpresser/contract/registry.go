@@ -74,6 +74,17 @@ func (c *Contract) Validate(root string, doc any) error {
 	if !ok {
 		return fmt.Errorf("%s has no root schema %q", c.id, root)
 	}
+	return validate(v, doc)
+}
+
+// validate runs the schema validator and turns a panic inside it into an
+// error, so no document can crash the coordinator through validation.
+func validate(v *jsonschema.Schema, doc any) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("schema validator failed: %v", p)
+		}
+	}()
 	return v.Validate(doc)
 }
 

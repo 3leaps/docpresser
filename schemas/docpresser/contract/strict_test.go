@@ -131,34 +131,155 @@ type selfDecoding struct{ v string }
 
 func (s *selfDecoding) UnmarshalJSON(b []byte) error { s.v = string(b); return nil }
 
-func TestDecodeRefusesSelfDecodingObjects(t *testing.T) {
+type selfDecodingSlice []decodeItem
+
+func (s *selfDecodingSlice) UnmarshalJSON(b []byte) error {
+	return json.Unmarshal(b, (*[]decodeItem)(s))
+}
+
+type textKey string
+
+func (k *textKey) UnmarshalText(b []byte) error { *k = textKey(strings.ToLower(string(b))); return nil }
+
+type loop *loop
+
+type node struct {
+	Name string `json:"name"`
+	Next *node  `json:"next"`
+}
+
+type nameA struct {
+	Name string `json:"name"`
+}
+
+// Each target type gives encoding/json a freedom exactMembers cannot check,
+// so Decode refuses the type before reading any document.
+func TestDecodeRefusesUnsafeTargets(t *testing.T) {
 	c := decodeContract(t)
-	var got struct {
-		Name  string         `json:"name"`
-		Items []selfDecoding `json:"items"`
+	doc := []byte(`{"name":"a","Name":"b"}`)
+	var viaInterface any = &decodeDoc{}
+	targets := map[string]any{
+		"interface": &viaInterface,
+		"raw message field": &struct {
+			Items json.RawMessage `json:"items"`
+		}{},
+		"self-decoding object": &struct {
+			Items []selfDecoding `json:"items"`
+		}{},
+		"self-decoding slice": &struct {
+			Items selfDecodingSlice `json:"items"`
+		}{},
+		"embedded struct": &struct {
+			nameA
+			Upper string `json:"NAME"`
+		}{},
+		"fields differing in case": &struct {
+			Name  string `json:"name"`
+			Upper string `json:"NAME"`
+		}{},
+		"fixed array": &struct {
+			Items [0]decodeItem `json:"items"`
+		}{},
+		"numeric map key": &struct {
+			Tags map[int]string `json:"tags"`
+		}{},
+		"text map key": &struct {
+			Tags map[textKey]string `json:"tags"`
+		}{},
+		"pointer loop": new(loop),
+		"bytes": &struct {
+			Name []byte `json:"name"`
+		}{},
 	}
-	err := c.Decode("root.schema.json", []byte(`{"name":"a","items":[{"kind":"x"}]}`), &got)
-	if err == nil || !strings.Contains(err.Error(), "implements json.Unmarshaler") {
-		t.Fatalf("got %v", err)
+	for name, v := range targets {
+		err := c.Decode("root.schema.json", doc, v)
+		if err == nil || !strings.Contains(err.Error(), "contract decode") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	if got := viaInterface.(*decodeDoc).Name; got != "" {
+		t.Fatalf("interface target was written: %q", got)
 	}
 }
 
-func TestJSONFields(t *testing.T) {
-	type inner struct {
-		Shared string `json:"shared"`
-		Deep   string `json:"deep"`
+func TestDecodeRecursiveTarget(t *testing.T) {
+	if err := checkTarget(reflect.TypeOf(node{})); err != nil {
+		t.Fatal(err)
 	}
-	type outer struct {
-		inner
-		Shared  int    `json:"shared"`
-		Skip    string `json:"-"`
-		Dash    string `json:"-,"` //nolint:staticcheck // the member named "-" is the case under test
-		Plain   string
-		private string
+	// The walk follows the value, not the type.
+	deep := strings.Repeat(`{"next":`, maxDepth-2) + `{}` + strings.Repeat(`}`, maxDepth-2)
+	var n node
+	if err := exactMembers(mustGeneric(t, deep), reflect.TypeOf(n), ""); err != nil {
+		t.Fatal(err)
 	}
-	_ = outer{}.private
-	f := jsonFields(reflect.TypeOf(outer{}))
-	if len(f) != 4 || f["shared"].Kind().String() != "int" || f["deep"] == nil || f["-"] == nil || f["Plain"] == nil {
-		t.Fatalf("fields %v", f)
+	if err := exactMembers(mustGeneric(t, `{"next":{"Next":{}}}`), reflect.TypeOf(n), ""); err == nil {
+		t.Fatal("nested case alias accepted")
+	}
+}
+
+func mustGeneric(t *testing.T, doc string) any {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(doc))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestFloatFieldsKeepTheirValue(t *testing.T) {
+	type f64 struct {
+		X float64 `json:"x"`
+	}
+	type f32 struct {
+		X float32 `json:"x"`
+	}
+	for name, tc := range map[string]struct {
+		doc string
+		typ reflect.Type
+		ok  bool
+	}{
+		"float64 underflow":     {`{"x":1e-400}`, reflect.TypeOf(f64{}), false},
+		"float64 underflow dec": {`{"x":0.0000000000000000000000000000000000000000000001e-300}`, reflect.TypeOf(f64{}), false},
+		"float32 underflow":     {`{"x":1e-50}`, reflect.TypeOf(f32{}), false},
+		"float32 overflow":      {`{"x":1e39}`, reflect.TypeOf(f32{}), false},
+		"float64 overflow":      {`{"x":1e309}`, reflect.TypeOf(f64{}), false},
+		"zero":                  {`{"x":0}`, reflect.TypeOf(f64{}), true},
+		"zero exponent":         {`{"x":0.000e5}`, reflect.TypeOf(f64{}), true},
+		"small":                 {`{"x":1e-300}`, reflect.TypeOf(f64{}), true},
+		"float32 small":         {`{"x":1e-30}`, reflect.TypeOf(f32{}), true},
+	} {
+		err := exactMembers(mustGeneric(t, tc.doc), tc.typ, "")
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: got %v, want ok=%v", name, err, tc.ok)
+		}
+	}
+}
+
+func TestCheckStrictBoundsNumbers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		doc string
+		ok  bool
+	}{
+		"huge exponent":       {`{"a":1e1000001}`, false},
+		"huge negative":       {`{"a":1e-1000001}`, false},
+		"exponent overflow":   {`{"a":1e99999999999999999999}`, false},
+		"long literal":        {`{"a":1` + strings.Repeat("0", maxNumberLength) + `}`, false},
+		"bound exponent":      {`{"a":1e1000}`, true},
+		"bound negative":      {`{"a":1E-1000}`, true},
+		"plus exponent":       {`{"a":1e+20}`, true},
+		"nested huge in list": {`{"a":[1,2,3e5000]}`, false},
+	} {
+		err := CheckStrict([]byte(tc.doc))
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: got %v, want ok=%v", name, err, tc.ok)
+		}
+	}
+}
+
+func TestValidatorPanicIsAnError(t *testing.T) {
+	if err := validate(nil, map[string]any{}); err == nil || !strings.Contains(err.Error(), "schema validator failed") {
+		t.Fatalf("got %v", err)
 	}
 }

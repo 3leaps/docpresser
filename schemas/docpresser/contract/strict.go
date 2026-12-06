@@ -2,12 +2,14 @@ package contract
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/json"
 	"fmt"
 	"io"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -64,6 +66,9 @@ func consumeStrict(dec *json.Decoder, at string, depth int, values *int) error {
 	if err != nil {
 		return refuse(CodeArtifactMalformed, "invalid JSON at %q: %v", at, err)
 	}
+	if num, ok := tok.(json.Number); ok {
+		return checkNumber(string(num), at)
+	}
 	delim, ok := tok.(json.Delim)
 	if !ok {
 		return nil
@@ -96,6 +101,26 @@ func consumeStrict(dec *json.Decoder, at string, depth int, values *int) error {
 	}
 	if _, err := dec.Token(); err != nil {
 		return refuse(CodeArtifactMalformed, "invalid JSON at %q: %v", at, err)
+	}
+	return nil
+}
+
+// Number literals are bounded so that exact-rational schema validation never
+// meets an exponent its arithmetic refuses.
+const (
+	maxNumberLength   = 64
+	maxNumberExponent = 1000
+)
+
+func checkNumber(num, at string) error {
+	if len(num) > maxNumberLength {
+		return refuse(CodeArtifactMalformed, "number at %q is longer than %d characters", at, maxNumberLength)
+	}
+	if i := strings.IndexAny(num, "eE"); i >= 0 {
+		exp, err := strconv.Atoi(strings.TrimPrefix(num[i+1:], "+"))
+		if err != nil || exp > maxNumberExponent || exp < -maxNumberExponent {
+			return refuse(CodeArtifactMalformed, "number at %q has an exponent outside +-%d", at, maxNumberExponent)
+		}
 	}
 	return nil
 }
@@ -153,32 +178,52 @@ func hex4(doc []byte, at int) (rune, bool) {
 	return r, true
 }
 
-// Decode reads one artifact written under this contract: it applies
-// CheckStrict, validates the value against the root schema, and decodes it
-// into v. Member names must equal a field's JSON name exactly at every depth
-// (encoding/json alone also accepts names that differ in case) and unknown
-// members are refused.
-func (c *Contract) Decode(root string, doc []byte, v any) error {
+// Check applies CheckStrict to doc and validates it against one of the
+// contract's root schemas, without decoding it into a Go value.
+func (c *Contract) Check(root string, doc []byte) error {
+	_, err := c.checked(root, doc)
+	return err
+}
+
+func (c *Contract) checked(root string, doc []byte) (any, error) {
 	if err := CheckStrict(doc); err != nil {
-		return err
+		return nil, err
 	}
 	dec := json.NewDecoder(bytes.NewReader(doc))
 	dec.UseNumber()
 	var generic any
 	if err := dec.Decode(&generic); err != nil {
-		return refuse(CodeArtifactMalformed, "decode: %v", err)
+		return nil, refuse(CodeArtifactMalformed, "decode: %v", err)
 	}
 	if err := c.Validate(root, generic); err != nil {
-		return refuse(CodeArtifactInvalid, "%s %s: %v", c.id, root, err)
+		return nil, refuse(CodeArtifactInvalid, "%s %s: %v", c.id, root, err)
 	}
+	return generic, nil
+}
+
+// Decode reads one artifact written under this contract: it applies
+// CheckStrict, validates the value against the root schema, and decodes it
+// into v. v must point to a contract-safe type (see checkTarget). Member
+// names must equal a field's JSON name exactly at every depth (encoding/json
+// alone also accepts names that differ in case), unknown members are refused,
+// and a number that a float field would round to zero is refused.
+func (c *Contract) Decode(root string, doc []byte, v any) error {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Pointer || rv.IsNil() {
 		return fmt.Errorf("contract decode needs a non-nil pointer, got %T", v)
 	}
-	if err := exactMembers(generic, rv.Type().Elem(), ""); err != nil {
+	t := rv.Type().Elem()
+	if err := checkTarget(t); err != nil {
 		return err
 	}
-	dec = json.NewDecoder(bytes.NewReader(doc))
+	generic, err := c.checked(root, doc)
+	if err != nil {
+		return err
+	}
+	if err := exactMembers(generic, t, ""); err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(doc))
 	dec.UseNumber()
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
@@ -188,97 +233,169 @@ func (c *Contract) Decode(root string, doc []byte, v any) error {
 }
 
 var (
-	rawMessageType  = reflect.TypeOf(json.RawMessage(nil))
-	unmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
+	jsonUnmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
+	textUnmarshalerType = reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
+	targetChecks        sync.Map // reflect.Type -> error (nil when safe)
 )
 
-// exactMembers walks a decoded value alongside the Go type it will be decoded
-// into and refuses any object member whose name is not exactly the JSON name
-// of a field. Types with their own UnmarshalJSON are refused for objects:
-// they would decide member names themselves.
-func exactMembers(val any, t reflect.Type, at string) error {
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
+// checkTarget reports whether t is a contract-safe decode target: built only
+// from booleans, numbers, strings, structs without embedded fields, slices,
+// maps keyed by plain strings, and pointers to non-pointers, with no type
+// that decodes itself. For these types encoding/json's only freedom is
+// case-insensitive member matching, which exactMembers removes.
+func checkTarget(t reflect.Type) error {
+	if cached, ok := targetChecks.Load(t); ok {
+		err, _ := cached.(error)
+		return err
 	}
-	if t == rawMessageType || t.Kind() == reflect.Interface {
+	err := checkType(t, map[reflect.Type]bool{})
+	if err != nil {
+		err = fmt.Errorf("contract decode: %w", err)
+	}
+	targetChecks.Store(t, err)
+	return err
+}
+
+func checkType(t reflect.Type, seen map[reflect.Type]bool) error {
+	if seen[t] {
 		return nil
 	}
-	obj, isObject := val.(map[string]any)
-	if isObject && (t.Implements(unmarshalerType) || reflect.PointerTo(t).Implements(unmarshalerType)) {
-		return fmt.Errorf("contract decode: %s implements json.Unmarshaler and cannot be checked for exact member names", t)
+	seen[t] = true
+	if t.Implements(jsonUnmarshalerType) || t.Implements(textUnmarshalerType) ||
+		reflect.PointerTo(t).Implements(jsonUnmarshalerType) || reflect.PointerTo(t).Implements(textUnmarshalerType) {
+		return fmt.Errorf("%s decodes itself", t)
+	}
+	switch t.Kind() {
+	case reflect.Bool, reflect.String,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return nil
+	case reflect.Pointer:
+		if t.Elem().Kind() == reflect.Pointer {
+			return fmt.Errorf("%s is a pointer to a pointer", t)
+		}
+		return checkType(t.Elem(), seen)
+	case reflect.Slice:
+		if t.Elem().Kind() == reflect.Uint8 {
+			return fmt.Errorf("%s decodes from base64", t)
+		}
+		return checkType(t.Elem(), seen)
+	case reflect.Map:
+		if t.Key().Kind() != reflect.String {
+			return fmt.Errorf("%s has keys that are not strings", t)
+		}
+		if err := checkType(t.Key(), seen); err != nil {
+			return err
+		}
+		return checkType(t.Elem(), seen)
+	case reflect.Struct:
+		names := map[string]string{}
+		for i := 0; i < t.NumField(); i++ {
+			f := t.Field(i)
+			if f.Anonymous {
+				return fmt.Errorf("%s embeds %s", t, f.Type)
+			}
+			name, ok := fieldName(f)
+			if !ok {
+				continue
+			}
+			if prev, dup := names[strings.ToLower(name)]; dup {
+				return fmt.Errorf("%s has members %q and %q that differ only in case", t, prev, name)
+			}
+			names[strings.ToLower(name)] = name
+			if err := checkType(f.Type, seen); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("%s (%s) is not a contract-safe decode target", t, t.Kind())
+	}
+}
+
+// fieldName returns the JSON member name encoding/json decodes into f, or
+// false when it decodes none.
+func fieldName(f reflect.StructField) (string, bool) {
+	if !f.IsExported() {
+		return "", false
+	}
+	tag := f.Tag.Get("json")
+	if tag == "-" {
+		return "", false
+	}
+	name, _, _ := strings.Cut(tag, ",")
+	if name == "" {
+		name = f.Name
+	}
+	return name, true
+}
+
+// exactMembers walks a decoded value alongside its contract-safe target type
+// and refuses any object member whose name is not exactly a field's JSON name,
+// and any non-zero number that a float field would hold as zero. Recursion
+// follows the value, so it is bounded by the document depth limit.
+func exactMembers(val any, t reflect.Type, at string) error {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
 	}
 	switch t.Kind() {
 	case reflect.Struct:
-		if !isObject {
+		obj, ok := val.(map[string]any)
+		if !ok {
 			return nil // the typed decode reports the mismatch
 		}
-		fields := jsonFields(t)
 		for key, sub := range obj {
-			ft, ok := fields[key]
+			f, ok := t.FieldByName(structFieldFor(t, key))
 			if !ok {
 				return refuse(CodeArtifactInvalid, "member %q at %q is not a field of %s (names match exactly)", key, at, t)
 			}
-			if err := exactMembers(sub, ft, at+"/"+pointerToken(key)); err != nil {
+			if err := exactMembers(sub, f.Type, at+"/"+pointerToken(key)); err != nil {
 				return err
 			}
 		}
 	case reflect.Map:
+		obj, _ := val.(map[string]any)
 		for key, sub := range obj {
 			if err := exactMembers(sub, t.Elem(), at+"/"+pointerToken(key)); err != nil {
 				return err
 			}
 		}
-	case reflect.Slice, reflect.Array:
+	case reflect.Slice:
 		arr, _ := val.([]any)
 		for i, sub := range arr {
 			if err := exactMembers(sub, t.Elem(), at+"/"+strconv.Itoa(i)); err != nil {
 				return err
 			}
 		}
+	case reflect.Float32, reflect.Float64:
+		num, ok := val.(json.Number)
+		if !ok {
+			return nil
+		}
+		f, err := strconv.ParseFloat(string(num), t.Bits())
+		if err != nil {
+			return refuse(CodeArtifactInvalid, "number at %q does not fit %s", at, t)
+		}
+		if f == 0 && nonZeroMantissa(string(num)) {
+			return refuse(CodeArtifactInvalid, "number at %q rounds to zero as %s", at, t)
+		}
 	}
 	return nil
 }
 
-// jsonFields maps the JSON member names of a struct to field types: tags,
-// "-", unexported fields, and embedded structs whose names an outer field
-// hides. Two embedded structs with the same member name at one depth are
-// ambiguous to encoding/json, which then treats the name as unknown; the
-// typed decode refuses it.
-func jsonFields(t reflect.Type) map[string]reflect.Type {
-	out := map[string]reflect.Type{}
-	var embedded []reflect.Type
+// structFieldFor returns the Go name of the field whose JSON name is exactly
+// key, or "" when there is none.
+func structFieldFor(t reflect.Type, key string) string {
 	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		tag := f.Tag.Get("json")
-		if tag == "-" {
-			continue
-		}
-		name, _, _ := strings.Cut(tag, ",")
-		ft := f.Type
-		if f.Anonymous && name == "" {
-			et := ft
-			if et.Kind() == reflect.Pointer {
-				et = et.Elem()
-			}
-			if et.Kind() == reflect.Struct {
-				embedded = append(embedded, et)
-				continue
-			}
-		}
-		if !f.IsExported() {
-			continue
-		}
-		if name == "" {
-			name = f.Name
-		}
-		out[name] = ft
-	}
-	for _, et := range embedded {
-		for name, ft := range jsonFields(et) {
-			if _, hidden := out[name]; !hidden {
-				out[name] = ft
-			}
+		if name, ok := fieldName(t.Field(i)); ok && name == key {
+			return t.Field(i).Name
 		}
 	}
-	return out
+	return ""
+}
+
+func nonZeroMantissa(num string) bool {
+	mantissa, _, _ := strings.Cut(strings.ToLower(num), "e")
+	return strings.ContainsAny(mantissa, "123456789")
 }

@@ -24,7 +24,7 @@ var (
 // Pinned contract digests. Working revisions: the digests change until the
 // release that first ships them, and never after.
 const (
-	packV1SHA256               = "ea091000885c7bcb7fd7c10a6d099ec049eb4a136924b884719c1131fb8740db"
+	packV1SHA256               = "be04495a5de5054c2179c04450972ab2bd1c3f6c4ac99e7a81ad5b43b5dd0ab4"
 	comparatorV1SHA256         = "c6503c5ed32b1531c9c29d1182a3b8580188ea3c320cfddc941b83e221723a51"
 	observationV1SHA256        = "71f4719ca60f862804e1ee2fb6d0252d7ef4ac69ab47483b1b097748aaeabae3"
 	runManifestV1SHA256        = "240913106cca31fdd3187331a41f5cff811599499adf30d775c4f8253504a0b1"
@@ -33,7 +33,8 @@ const (
 
 func entries() []contract.Entry {
 	return []contract.Entry{
-		{ID: PackV1, SHA256: packV1SHA256, Assets: assets, Dir: "pack/1", Roots: []string{"pack.schema.json", "case.schema.json"}},
+		{ID: PackV1, SHA256: packV1SHA256, Assets: assets, Dir: "pack/1", Roots: []string{"pack.schema.json", "case.schema.json"},
+			Reads: []contract.ID{ComparatorV1}},
 		{ID: ComparatorV1, SHA256: comparatorV1SHA256},
 		{ID: ObservationV1, SHA256: observationV1SHA256, Assets: assets, Dir: "observation/1", Roots: []string{"observation.schema.json"}},
 		{ID: RunManifestV1, SHA256: runManifestV1SHA256, Assets: assets, Dir: "run-manifest/1", Roots: []string{"run-manifest.schema.json"},
