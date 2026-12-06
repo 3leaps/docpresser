@@ -136,8 +136,8 @@ that verifies them.
 Behavior a contract revision encodes in Go rather than in its schemas, the
 reading of case records for `pack` and the comparison rules for `comparator`,
 is pinned by semantic vectors in `schemas/docpresser/semantics/`: inputs and
-what each revision yields for them, with the file's digest pinned in the
-registry. The pack reader, the oracle's own case reader and the oracle's
+what each revision yields for them, with each file's digest pinned beside it.
+Only tests read the vectors; they are not built into docpresser. The pack reader, the oracle's own case reader and the oracle's
 comparison are tested against them. The registry holds one revision of each
 such component. The vectors are not part of the contract digest: an artifact
 records the revision only, so a reader cannot tell whether the behavior behind

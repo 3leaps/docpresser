@@ -107,3 +107,19 @@ func TestMarshalIsASCII(t *testing.T) {
 		t.Fatalf("Marshal: %s, want %s", got, want)
 	}
 }
+
+func TestFormatRoundTrips(t *testing.T) {
+	f := &File[vec]{Contract: "docpresser.comparator/1", About: "a \u00e9", Vectors: []vec{{Name: "v1"}, {Name: "v2"}}}
+	data, err := Format(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "{\n  \"contract\": \"docpresser.comparator/1\",\n  \"about\": \"a \\u00e9\",\n  \"vectors\": [\n    {\"name\":\"v1\"},\n    {\"name\":\"v2\"}\n  ]\n}\n"
+	if string(data) != want {
+		t.Fatalf("Format:\n%s\nwant:\n%s", data, want)
+	}
+	back, err := Parse[vec](contracts.ComparatorV1, data)
+	if err != nil || len(back.Vectors) != 2 || back.About != f.About {
+		t.Fatalf("round trip: %+v, %v", back, err)
+	}
+}

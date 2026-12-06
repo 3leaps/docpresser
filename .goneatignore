@@ -12,3 +12,6 @@ sbom/
 # Exact raw-byte corpus specimens; Go tests compare their content and pinned hashes.
 /corpus/v0/
 /corpus/v1/
+
+# Generated semantic vectors, one compact vector per line; Go tests pin their bytes.
+/schemas/docpresser/semantics/*.json

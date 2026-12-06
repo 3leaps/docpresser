@@ -16,8 +16,8 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	contracts "github.com/3leaps/docpresser/schemas/docpresser"
 	"github.com/3leaps/docpresser/schemas/docpresser/contract"
+	"github.com/3leaps/docpresser/schemas/docpresser/semantics"
 )
 
 // BootstrapEnv, set to 1, makes a vector test record the current behavior as
@@ -68,7 +68,7 @@ func Load[V any](t testing.TB, id contract.ID) *File[V] {
 	if Bootstrapping() {
 		data, err = os.ReadFile(sourcePath(t, id)) // #nosec G304 -- fixed path in this module
 	} else {
-		data, err = contracts.SemanticVectors(id)
+		data, err = semantics.Vectors(id)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -96,11 +96,11 @@ func Expand(s string, n int) (string, error) {
 	return strings.Replace(s, Fill, strings.Repeat("x", n), 1), nil
 }
 
-// Write records v as the vector file of id, as ASCII-only indented JSON, and
-// fails the test.
-func Write(t testing.TB, id contract.ID, v any) {
+// Write records f as the vector file of id, ASCII-only, one compact vector
+// per line, and fails the test.
+func Write[V any](t testing.TB, id contract.ID, f *File[V]) {
 	t.Helper()
-	data, err := Marshal(v, "  ")
+	data, err := Format(f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +108,34 @@ func Write(t testing.TB, id contract.ID, v any) {
 		t.Fatal(err)
 	}
 	t.Errorf("rewrote %s vectors from current behavior; review them and update the pinned digest", id)
+}
+
+// Format encodes a vector file with one compact vector per line.
+func Format[V any](f *File[V]) ([]byte, error) {
+	contractName, err := Marshal(f.Contract, "")
+	if err != nil {
+		return nil, err
+	}
+	about, err := Marshal(f.About, "")
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "{\n  \"contract\": %s,\n  \"about\": %s,\n  \"vectors\": [\n", contractName, about)
+	for i, v := range f.Vectors {
+		line, err := Marshal(v, "")
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("    ")
+		b.Write(line)
+		if i < len(f.Vectors)-1 {
+			b.WriteByte(',')
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString("  ]\n}\n")
+	return b.Bytes(), nil
 }
 
 // Marshal encodes v without HTML escaping and with every non-ASCII rune
@@ -188,6 +216,5 @@ func sourcePath(t testing.TB, id contract.ID) string {
 	if !ok {
 		t.Fatal("cannot locate the semvec source")
 	}
-	return filepath.Join(filepath.Dir(self), "..", "..", "schemas", "docpresser", "semantics",
-		fmt.Sprintf("%s-%d.json", id.Component, id.Revision))
+	return filepath.Join(filepath.Dir(self), "..", "..", "schemas", "docpresser", "semantics", semantics.Name(id))
 }
