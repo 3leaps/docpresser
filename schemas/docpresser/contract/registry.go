@@ -368,3 +368,21 @@ func compilerPointer(fragment string) (string, error) {
 	}
 	return b.String(), nil
 }
+
+// Open identifies the contract a document records, resolves it, and requires
+// it to be a revision of the given component, so a reader never accepts
+// another kind of artifact that happens to carry a supported identity.
+func (r *Registry) Open(doc []byte, component string) (*Contract, error) {
+	ref, err := Identify(doc)
+	if err != nil {
+		return nil, err
+	}
+	c, err := r.Resolve(ref)
+	if err != nil {
+		return nil, err
+	}
+	if c.id.Component != component {
+		return nil, refuse(CodeIncompatible, "artifact records %s; expected a docpresser.%s contract", c.id, component)
+	}
+	return c, nil
+}
