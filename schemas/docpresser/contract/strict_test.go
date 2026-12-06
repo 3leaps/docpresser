@@ -1,0 +1,164 @@
+package contract
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestCheckStrictAccepts(t *testing.T) {
+	for name, doc := range map[string]string{
+		"object":          `{"a":{"b":[1,{"c":null}]},"d":"x"}`,
+		"surrogate pair":  `{"a":"\ud83d\ude00"}`,
+		"escaped slash u": `{"a":"\\ud800"}`,
+		"escaped quote":   `{"a":"\"\ud800\udc00"}`,
+		"case variants":   `{"a":1,"A":2}`,
+		"scalar":          `"x"`,
+	} {
+		if err := CheckStrict([]byte(doc)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestCheckStrictRefuses(t *testing.T) {
+	deep := strings.Repeat("[", maxDepth+1) + strings.Repeat("]", maxDepth+1)
+	big := `"` + strings.Repeat("a", MaxDocumentBytes) + `"`
+	for name, tc := range map[string]struct{ doc, want string }{
+		"invalid utf-8":       {"{\"a\":\"\xff\"}", "not valid UTF-8"},
+		"nested duplicate":    {`{"a":{"b":1,"b":2}}`, `member "b" repeated at "/a"`},
+		"duplicate in array":  {`{"a":[{},{"k":1,"k":1}]}`, `member "k" repeated at "/a/1"`},
+		"top duplicate":       {`{"a":1,"a":1}`, `member "a" repeated at ""`},
+		"trailing value":      {`{} {}`, "data after the JSON value"},
+		"trailing garbage":    {`{} x`, "data after the JSON value"},
+		"too deep":            {deep, "nesting exceeds"},
+		"too big":             {big, "exceeds"},
+		"lone high":           {`{"a":"\ud800"}`, "unpaired surrogate"},
+		"lone low":            {`{"a":"\udc00"}`, "unpaired surrogate"},
+		"high then non-low":   {`{"a":"\ud800A"}`, "unpaired surrogate"},
+		"high then high":      {`{"a":"\ud800\ud800"}`, "unpaired surrogate"},
+		"lone surrogate key":  {`{"\udfff":1}`, "unpaired surrogate"},
+		"high then text":      {`{"a":"\ud800x"}`, "unpaired surrogate"},
+		"not json":            {`{"a":}`, "invalid JSON"},
+		"empty":               {``, "invalid JSON"},
+		"unterminated object": {`{"a":1`, "invalid JSON"},
+	} {
+		err := CheckStrict([]byte(tc.doc))
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+			continue
+		}
+		if got := code(t, err); got != CodeArtifactMalformed || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %s containing %q", name, err, CodeArtifactMalformed, tc.want)
+		}
+	}
+}
+
+type decodeItem struct {
+	Kind string `json:"kind"`
+}
+
+type decodeDoc struct {
+	Name  string            `json:"name"`
+	Tags  map[string]string `json:"tags"`
+	Items []decodeItem      `json:"items"`
+}
+
+func decodeContract(t *testing.T) *Contract {
+	t.Helper()
+	e := entryFor(t, "decode")
+	reg, err := NewRegistry(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := reg.Lookup(sampleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestDecodeExact(t *testing.T) {
+	c := decodeContract(t)
+	var got decodeDoc
+	doc := `{"name":"n","tags":{"a":"1","A":"2"},"items":[{"kind":"k"}]}`
+	if err := c.Decode("root.schema.json", []byte(doc), &got); err != nil {
+		t.Fatal(err)
+	}
+	// Map keys are data: names that differ only in case stay distinct.
+	if got.Name != "n" || got.Tags["a"] != "1" || got.Tags["A"] != "2" || len(got.Items) != 1 || got.Items[0].Kind != "k" {
+		t.Fatalf("decoded %+v", got)
+	}
+}
+
+func TestDecodeRefusesInexactMembers(t *testing.T) {
+	// Control: encoding/json alone lets a case variant overwrite the field.
+	var plain decodeDoc
+	if err := json.Unmarshal([]byte(`{"name":"a","Name":"b"}`), &plain); err != nil || plain.Name != "b" {
+		t.Fatalf("control: encoding/json no longer aliases case (%v, %q); revisit the exact-member check", err, plain.Name)
+	}
+	c := decodeContract(t)
+	for name, tc := range map[string]struct{ doc, want string }{
+		"case alias":         {`{"name":"a","Name":"b"}`, `member "Name" at "" is not a field`},
+		"nested case alias":  {`{"name":"a","items":[{"kind":"x","Kind":"y"}]}`, `member "Kind" at "/items/0" is not a field`},
+		"lone nested alias":  {`{"name":"a","items":[{"KIND":"y"}]}`, `member "KIND" at "/items/0" is not a field`},
+		"unknown member":     {`{"name":"a","extra":1}`, `member "extra" at "" is not a field`},
+		"unknown nested":     {`{"name":"a","items":[{"x":1}]}`, `member "x" at "/items/0" is not a field`},
+		"schema mismatch":    {`{"name":1}`, "root.schema.json"},
+		"missing required":   {`{"items":[]}`, "root.schema.json"},
+		"map value mismatch": {`{"name":"a","tags":{"a":1}}`, "root.schema.json"},
+	} {
+		var got decodeDoc
+		err := c.Decode("root.schema.json", []byte(tc.doc), &got)
+		if err == nil {
+			t.Errorf("%s: accepted as %+v", name, got)
+			continue
+		}
+		if got := code(t, err); got != CodeArtifactInvalid || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %s containing %q", name, err, CodeArtifactInvalid, tc.want)
+		}
+	}
+	// Payload faults are refused before validation.
+	var got decodeDoc
+	err := c.Decode("root.schema.json", []byte(`{"name":"a","items":[{"kind":"x","kind":"y"}]}`), &got)
+	if err == nil || code(t, err) != CodeArtifactMalformed {
+		t.Fatalf("nested duplicate: %v", err)
+	}
+}
+
+type selfDecoding struct{ v string }
+
+func (s *selfDecoding) UnmarshalJSON(b []byte) error { s.v = string(b); return nil }
+
+func TestDecodeRefusesSelfDecodingObjects(t *testing.T) {
+	c := decodeContract(t)
+	var got struct {
+		Name  string         `json:"name"`
+		Items []selfDecoding `json:"items"`
+	}
+	err := c.Decode("root.schema.json", []byte(`{"name":"a","items":[{"kind":"x"}]}`), &got)
+	if err == nil || !strings.Contains(err.Error(), "implements json.Unmarshaler") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestJSONFields(t *testing.T) {
+	type inner struct {
+		Shared string `json:"shared"`
+		Deep   string `json:"deep"`
+	}
+	type outer struct {
+		inner
+		Shared  int    `json:"shared"`
+		Skip    string `json:"-"`
+		Dash    string `json:"-,"`
+		Plain   string
+		private string
+	}
+	_ = outer{}.private
+	f := jsonFields(reflect.TypeOf(outer{}))
+	if len(f) != 4 || f["shared"].Kind().String() != "int" || f["deep"] == nil || f["-"] == nil || f["Plain"] == nil {
+		t.Fatalf("fields %v", f)
+	}
+}

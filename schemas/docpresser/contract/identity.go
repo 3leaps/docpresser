@@ -27,8 +27,13 @@ func LegacyVerifier(schemaSHA256 string) (string, bool) {
 // Identify reads the contract identity recorded at the top level of a JSON
 // artifact. It distinguishes a docpresser/v0 artifact (refused with the
 // release that verifies it) from a new-shape artifact whose identity is
-// missing, malformed or contradictory. It does not consult a registry.
+// missing, malformed or contradictory. The whole document must pass
+// CheckStrict first, so no member is read differently later. It does not
+// consult a registry.
 func Identify(doc []byte) (Ref, error) {
+	if err := CheckStrict(doc); err != nil {
+		return Ref{}, err
+	}
 	top, err := strictObject(doc)
 	if err != nil {
 		return Ref{}, err

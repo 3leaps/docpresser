@@ -344,12 +344,12 @@ func TestIdentify(t *testing.T) {
 		{"contract and legacy digest", `{"contract":{"id":"docpresser.pack/1","sha256":"` + good + `"},"schema_sha256":"` + good + `"}`, CodeContradictory},
 		{"contract and v0 version", `{"version":"docpresser/v0","contract":{"id":"docpresser.pack/1","sha256":"` + good + `"}}`, CodeContradictory},
 		{"extra contract field", `{"contract":{"id":"docpresser.pack/1","sha256":"` + good + `","x":1}}`, CodeMalformed},
-		{"repeated contract id", `{"contract":{"id":"docpresser.pack/2","id":"docpresser.pack/1","sha256":"` + good + `"}}`, CodeMalformed},
+		{"repeated contract id", `{"contract":{"id":"docpresser.pack/2","id":"docpresser.pack/1","sha256":"` + good + `"}}`, CodeArtifactMalformed},
 		{"null id", `{"contract":{"id":null,"sha256":"` + good + `"}}`, CodeMalformed},
 		{"contract not object", `{"contract":"docpresser.pack/1"}`, CodeMalformed},
 		{"bad digest", `{"contract":{"id":"docpresser.pack/1","sha256":"xyz"}}`, CodeMalformed},
-		{"repeated contract key", `{"contract":{"id":"docpresser.pack/1","sha256":"` + good + `"},"contract":{"id":"docpresser.pack/9","sha256":"` + good + `"}}`, CodeMalformed},
-		{"trailing data", `{"contract":{"id":"docpresser.pack/1","sha256":"` + good + `"}} {}`, CodeMalformed},
+		{"repeated contract key", `{"contract":{"id":"docpresser.pack/1","sha256":"` + good + `"},"contract":{"id":"docpresser.pack/9","sha256":"` + good + `"}}`, CodeArtifactMalformed},
+		{"trailing data", `{"contract":{"id":"docpresser.pack/1","sha256":"` + good + `"}} {}`, CodeArtifactMalformed},
 		{"array", `[]`, CodeMalformed},
 	}
 	for _, tc := range cases {
