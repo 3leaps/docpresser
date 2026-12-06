@@ -142,18 +142,25 @@ func Marshal(v any, indent string) ([]byte, error) {
 // Outcome encodes got compactly, as a vector's want. For a vector with fill,
 // a run of the filled bytes in the outcome (a decoded record holds it; a
 // refusal does not) is written back as the placeholder so the want stays
-// small.
+// small. An outcome that already holds the placeholder is refused, so the
+// written want is unambiguous.
 func Outcome(got any, fill int) ([]byte, error) {
 	b, err := Marshal(got, "")
 	if err != nil || fill == 0 {
 		return b, err
 	}
+	if bytes.Contains(b, []byte(Fill)) {
+		return nil, fmt.Errorf("outcome holds the literal placeholder %s", Fill)
+	}
 	return bytes.Replace(b, []byte(strings.Repeat("x", fill)), []byte(Fill), 1), nil
 }
 
-// Equal reports whether got's outcome is the same compact JSON as want.
+// Equal reports whether got encodes to want with want's placeholder, if any,
+// expanded to the fill. The comparison is made on the full bytes the reader
+// produced, so a reader that returns the placeholder itself, or a run of
+// another length, does not match.
 func Equal(got any, want json.RawMessage, fill int) (bool, string, error) {
-	g, err := Outcome(got, fill)
+	g, err := Marshal(got, "")
 	if err != nil {
 		return false, "", err
 	}
@@ -161,7 +168,18 @@ func Equal(got any, want json.RawMessage, fill int) (bool, string, error) {
 	if err := json.Compact(&w, want); err != nil {
 		return false, "", err
 	}
-	return bytes.Equal(g, w.Bytes()), string(g), nil
+	expected := w.Bytes()
+	if n := bytes.Count(expected, []byte(Fill)); n > 1 || (n == 1 && fill == 0) {
+		return false, "", fmt.Errorf("want holds %d placeholders with fill %d", n, fill)
+	} else if n == 1 {
+		expected = bytes.Replace(expected, []byte(Fill), bytes.Repeat([]byte("x"), fill), 1)
+	}
+	ok := bytes.Equal(g, expected)
+	shown := g
+	if fill > 0 {
+		shown = bytes.Replace(g, bytes.Repeat([]byte("x"), fill), []byte("<fill>"), 1)
+	}
+	return ok, string(shown), nil
 }
 
 func sourcePath(t testing.TB, id contract.ID) string {

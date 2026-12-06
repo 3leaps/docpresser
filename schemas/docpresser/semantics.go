@@ -29,7 +29,7 @@ var semantics fs.FS = semanticsFS
 
 const (
 	packV1VectorsSHA256       = "d3d35c8757ed9d23023ebf6fab81a27320534e10f55f968f0108f93ae8b634f3"
-	comparatorV1VectorsSHA256 = "47024753bd71b4be70e4a62e29d866d6c63a1932ede17108957df0672ced77af"
+	comparatorV1VectorsSHA256 = "9405832f7672a0834fbc2edbbc1e6d7588fa527c77d648fe2976b2494c524e1e"
 )
 
 // semanticComponents are the components whose revisions carry Go behavior.

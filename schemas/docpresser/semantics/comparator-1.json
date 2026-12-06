@@ -5090,6 +5090,3462 @@
       }
     },
     {
+      "name": "budget grid: wall over on correctness, ok",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_wall_ms": 2
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 3000000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: wall over on correctness, error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "reject"
+          },
+          "budgets": {
+            "max_wall_ms": 2
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 3000000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: wall over on correctness, refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "reject"
+          },
+          "budgets": {
+            "max_wall_ms": 2
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 3000000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: wall over on correctness, unsupported",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_wall_ms": 2
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "unsupported",
+          "duration_ns": 3000000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: wall over on containment, ok",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_wall_ms": 2
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 3000000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: wall over on containment, error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_wall_ms": 2
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 3000000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: wall over on containment, refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_wall_ms": 2
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 3000000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: wall over on containment, unsupported",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_wall_ms": 2
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "unsupported",
+          "duration_ns": 3000000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: wall over on migration_divergence, ok",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_wall_ms": 2
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 3000000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: wall over on migration_divergence, error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_wall_ms": 2
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 3000000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: wall over on migration_divergence, refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_wall_ms": 2
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 3000000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: wall over on migration_divergence, unsupported",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_wall_ms": 2
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "unsupported",
+          "duration_ns": 3000000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "timeout_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 1,
+          "amplification_exceeded": 0
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "wall_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: rss over on correctness, ok",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0,
+          "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: rss over on correctness, error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "reject"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: rss over on correctness, refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "reject"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: rss over on correctness, unsupported",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "unsupported",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: rss over on containment, ok",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: rss over on containment, error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: rss over on containment, refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: rss over on containment, unsupported",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "unsupported",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: rss over on migration_divergence, ok",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0,
+          "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: rss over on migration_divergence, error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: rss over on migration_divergence, refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: rss over on migration_divergence, unsupported",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_rss_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "unsupported",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 101,
+          "exit_code": 0
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "rss_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: output over on correctness, ok",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_output_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 101,
+          "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "output_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: output over on correctness, error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "reject"
+          },
+          "budgets": {
+            "max_output_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 101
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "output_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: output over on correctness, refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "reject"
+          },
+          "budgets": {
+            "max_output_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 101
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "output_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: output over on correctness, unsupported",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_output_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "unsupported",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 101
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "output_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: output over on containment, ok",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_output_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 101
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "output_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: output over on containment, error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_output_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 101
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "output_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: output over on containment, refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_output_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 101
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "output_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: output over on containment, unsupported",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_output_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "unsupported",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 101
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "output_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: output over on migration_divergence, ok",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_output_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 101,
+          "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "output_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: output over on migration_divergence, error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_output_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 101
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "output_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: output over on migration_divergence, refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_output_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 101
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "output_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: output over on migration_divergence, unsupported",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_output_bytes": 100
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "unsupported",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 101
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "output_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: amplification over on correctness, ok",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.0
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7,
+          "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: amplification over on correctness, error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "reject"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.0
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: amplification over on correctness, refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "reject"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.0
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: amplification over on correctness, unsupported",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "correctness",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.0
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "unsupported",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: amplification over on containment, ok",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.0
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: amplification over on containment, error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.0
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: amplification over on containment, refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.0
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: amplification over on containment, unsupported",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "containment",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "refused_bounded"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.0
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "unsupported",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: amplification over on migration_divergence, ok",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.0
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "ok",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7,
+          "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: amplification over on migration_divergence, error",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.0
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "error",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: amplification over on migration_divergence, refused_bounded",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.0
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "refused_bounded",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
+      "name": "budget grid: amplification over on migration_divergence, unsupported",
+      "cases": [
+        {
+          "case_id": "c1",
+          "format": "yaml",
+          "axis": "migration_divergence",
+          "profile": "p",
+          "operation": "load_value",
+          "input_path": "inputs/c1.yaml",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "expected": {
+            "outcome": "accept",
+            "yaml12_canonical_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "budgets": {
+            "max_amplification_ratio": 2.0
+          }
+        }
+      ],
+      "subjects": [
+        {
+          "name": "t",
+          "role": "target"
+        }
+      ],
+      "observations": [
+        {
+          "case_id": "c1",
+          "subject": "t",
+          "operation": "load_value",
+          "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "input_bytes": 3,
+          "status": "unsupported",
+          "duration_ns": 1000,
+          "peak_rss_bytes": 1024,
+          "exit_code": 0,
+          "output_bytes": 7
+        }
+      ],
+      "want": {
+        "verdict": "fail",
+        "correctness": {
+          "verdict": "fail",
+          "passed": 0,
+          "failed": 1,
+          "unsupported": 0,
+          "inconclusive": 0
+        },
+        "containment": {
+          "verdict": "amplification_exceeded",
+          "refused_bounded": 0,
+          "oom_killed": 0,
+          "crash_signal": 0,
+          "timeout_exceeded": 0,
+          "amplification_exceeded": 1
+        },
+        "migration_divergence": {
+          "total_findings": 0,
+          "by_category": {},
+          "findings": []
+        },
+        "findings": [
+          {
+            "axis": "containment",
+            "case_id": "c1",
+            "subject": "t",
+            "code": "amplification_budget_exceeded"
+          }
+        ]
+      }
+    },
+    {
       "name": "budgets: process outcome takes precedence",
       "cases": [
         {

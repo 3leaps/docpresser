@@ -67,9 +67,34 @@ func TestOutcomeCollapsesTheFill(t *testing.T) {
 	if got, err := Outcome(map[string]bool{"refused": true}, 4); err != nil || string(got) != `{"refused":true}` {
 		t.Fatalf("Outcome without the filled run: %s, %v", got, err)
 	}
-	ok, _, err := Equal(map[string]string{"d": "xxxx"}, []byte(`{ "d": "`+Fill+`" }`), 4)
-	if err != nil || !ok {
-		t.Fatalf("Equal: %v, %v", ok, err)
+	if _, err := Outcome(map[string]string{"d": Fill}, 4); err == nil {
+		t.Fatal("Outcome accepted a literal placeholder")
+	}
+}
+
+func TestEqualComparesTheExpandedFill(t *testing.T) {
+	want := []byte(`{ "d": "` + Fill + `" }`)
+	if ok, _, err := Equal(map[string]string{"d": "xxxx"}, want, 4); err != nil || !ok {
+		t.Fatalf("Equal on the filled run: %v, %v", ok, err)
+	}
+	for name, d := range map[string]string{
+		"literal placeholder": Fill,
+		"short run":           "xxx",
+		"long run":            "xxxxx",
+		"empty":               "",
+	} {
+		if ok, _, err := Equal(map[string]string{"d": d}, want, 4); err != nil || ok {
+			t.Errorf("%s: Equal = %v, %v", name, ok, err)
+		}
+	}
+	if _, _, err := Equal(map[string]string{"d": "x"}, want, 0); err == nil {
+		t.Error("Equal accepted a placeholder with no fill")
+	}
+	if _, _, err := Equal(map[string]string{"d": "x"}, []byte(`{"d":"`+Fill+Fill+`"}`), 1); err == nil {
+		t.Error("Equal accepted two placeholders")
+	}
+	if ok, _, err := Equal(map[string]bool{"refused": true}, []byte(`{"refused":true}`), 4); err != nil || !ok {
+		t.Errorf("Equal on a refusal with fill: %v, %v", ok, err)
 	}
 }
 
