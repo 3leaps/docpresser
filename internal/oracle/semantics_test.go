@@ -2,6 +2,9 @@ package oracle
 
 import (
 	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/3leaps/docpresser/internal/model"
@@ -68,7 +71,37 @@ type comparatorVector struct {
 	Cases        []json.RawMessage   `json:"cases"`
 	Subjects     []comparatorSubject `json:"subjects"`
 	Observations []json.RawMessage   `json:"observations"`
+	Copies       int                 `json:"copies,omitempty"`
+	Summary      bool                `json:"summary,omitempty"`
 	Want         json.RawMessage     `json:"want"`
+}
+
+// replicate expands a vector with copies: each subject s becomes s#0 ..
+// s#(copies-1), and each observation of s is repeated once per copy under the
+// copy's name. It lets a vector hold hundreds of identical outcomes without
+// writing them out.
+func replicate(subjects []comparatorSubject, observations []model.Observation, copies int) ([]comparatorSubject, []model.Observation, error) {
+	if copies == 0 {
+		return subjects, observations, nil
+	}
+	if copies < 2 {
+		return nil, nil, fmt.Errorf("copies %d: must be 0 or at least 2", copies)
+	}
+	var outS []comparatorSubject
+	for _, s := range subjects {
+		for i := range copies {
+			outS = append(outS, comparatorSubject{Name: s.Name + "#" + strconv.Itoa(i), Role: s.Role})
+		}
+	}
+	var outO []model.Observation
+	for _, o := range observations {
+		for i := range copies {
+			c := o
+			c.Subject = o.Subject + "#" + strconv.Itoa(i)
+			outO = append(outO, c)
+		}
+	}
+	return outS, outO, nil
 }
 
 type comparatorSubject struct {
@@ -91,6 +124,32 @@ type comparatorOutcome struct {
 	Containment         model.ContainmentSummary `json:"containment"`
 	MigrationDivergence model.MigrationSummary   `json:"migration_divergence"`
 	Findings            []comparatorFinding      `json:"findings"`
+	FindingCounts       []findingCount           `json:"finding_counts,omitempty"`
+}
+
+// findingCount is the number of findings with one axis and code, in order
+// of first appearance. A summary vector compares these instead of listing
+// every finding.
+type findingCount struct {
+	Axis  string `json:"axis"`
+	Code  string `json:"code"`
+	Count int    `json:"count"`
+}
+
+func countFindings(fs []comparatorFinding) []findingCount {
+	var out []findingCount
+	index := map[[2]string]int{}
+	for _, f := range fs {
+		k := [2]string{f.Axis, f.Code}
+		i, ok := index[k]
+		if !ok {
+			i = len(out)
+			index[k] = i
+			out = append(out, findingCount{Axis: f.Axis, Code: f.Code})
+		}
+		out[i].Count++
+	}
+	return out
 }
 
 func TestComparatorV1SemanticVectors(t *testing.T) {
@@ -118,8 +177,12 @@ func TestComparatorV1SemanticVectors(t *testing.T) {
 				t.Fatalf("%s: observation %d: %v", v.Name, j, err)
 			}
 		}
+		subjects, observations, err := replicate(v.Subjects, observations, v.Copies)
+		if err != nil {
+			t.Fatalf("%s: %v", v.Name, err)
+		}
 		var manifest model.RunManifest
-		for _, s := range v.Subjects {
+		for _, s := range subjects {
 			manifest.Subjects = append(manifest.Subjects, model.SubjectMetadata{Name: s.Name, Role: s.Role})
 		}
 
@@ -134,6 +197,10 @@ func TestComparatorV1SemanticVectors(t *testing.T) {
 		}
 		for _, f := range report.Findings {
 			got.Findings = append(got.Findings, comparatorFinding{Axis: f.Axis, CaseID: f.CaseID, Subject: f.Subject, Code: f.Code})
+		}
+		if v.Summary {
+			got.FindingCounts = countFindings(got.Findings)
+			got.Findings = []comparatorFinding{}
 		}
 
 		if semvec.Bootstrapping() {
@@ -154,5 +221,54 @@ func TestComparatorV1SemanticVectors(t *testing.T) {
 	}
 	if semvec.Bootstrapping() {
 		semvec.Write(t, contracts.ComparatorV1, file)
+	}
+}
+
+func TestReplicate(t *testing.T) {
+	subs := []comparatorSubject{{Name: "a", Role: "target"}, {Name: "b", Role: "baseline"}}
+	obs := []model.Observation{{Subject: "a", CaseID: "c"}, {Subject: "x", CaseID: "c"}}
+	gotS, gotO, err := replicate(subs, obs, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range gotS {
+		names = append(names, s.Name+"/"+s.Role)
+	}
+	if want := "a#0/target a#1/target a#2/target b#0/baseline b#1/baseline b#2/baseline"; strings.Join(names, " ") != want {
+		t.Fatalf("subjects %v", names)
+	}
+	var on []string
+	for _, o := range gotO {
+		on = append(on, o.Subject+"/"+o.CaseID)
+	}
+	if want := "a#0/c a#1/c a#2/c x#0/c x#1/c x#2/c"; strings.Join(on, " ") != want {
+		t.Fatalf("observations %v", on)
+	}
+	if s, o, err := replicate(subs, obs, 0); err != nil || len(s) != 2 || len(o) != 2 {
+		t.Fatalf("copies 0: %v %v %v", s, o, err)
+	}
+	for _, n := range []int{1, -1} {
+		if _, _, err := replicate(subs, obs, n); err == nil {
+			t.Errorf("copies %d accepted", n)
+		}
+	}
+}
+
+func TestCountFindings(t *testing.T) {
+	got := countFindings([]comparatorFinding{
+		{Axis: "x", Code: "b"}, {Axis: "x", Code: "a"}, {Axis: "x", Code: "b"}, {Axis: "y", Code: "b"},
+	})
+	want := []findingCount{{"x", "b", 2}, {"x", "a", 1}, {"y", "b", 1}}
+	if len(got) != len(want) {
+		t.Fatalf("%v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("%v", got)
+		}
+	}
+	if countFindings(nil) != nil {
+		t.Fatal("no findings must give no counts")
 	}
 }
