@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	contracts "github.com/3leaps/docpresser/schemas/docpresser"
 	"github.com/3leaps/docpresser/schemas/docpresser/contract"
 )
 
@@ -188,5 +189,49 @@ func TestVerifyRefusesCaseVariantMembers(t *testing.T) {
 	codes := findingCodes(t, runDir, packDir)
 	if len(codes) == 0 || codes[0] != "invalid_cases_ndjson" {
 		t.Fatalf("findings %v", codes)
+	}
+}
+
+func TestVerifyRefusesComparatorBinding(t *testing.T) {
+	packDir, runDir := specimenCopy(t)
+	editJSON(t, filepath.Join(packDir, "pack.json"), func(m map[string]any) {
+		m["comparator"].(map[string]any)["sha256"] = strings.Repeat("c", 64)
+	})
+	codes := findingCodes(t, runDir, packDir)
+	if len(codes) == 0 || codes[0] != "contract_digest_mismatch" {
+		t.Fatalf("findings %v", codes)
+	}
+}
+
+// The report contract's read table is checked for every input, independent
+// of the component check.
+func TestInputsMustBeReadableByTheReport(t *testing.T) {
+	reg, err := contracts.Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	packC, err := reg.Lookup(contracts.PackV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A reader that reads only the comparator contract.
+	ic := inputContracts{reg: reg, reportC: packC}
+	manifest, err := os.ReadFile(filepath.Join("..", "..", "corpus", "v1", "valid-smoke", "run", "run-manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ic.open(manifest, "run-manifest"); contractCode(err, "") != contract.CodeIncompatible {
+		t.Fatalf("open: got %v", err)
+	}
+	manifestC, err := reg.Lookup(contracts.RunManifestV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obsRef := func() contract.Ref {
+		c, _ := reg.Lookup(contracts.ObservationV1)
+		return c.Ref()
+	}()
+	if _, err := ic.resolve(manifestC, obsRef, "observation"); contractCode(err, "") != contract.CodeIncompatible {
+		t.Fatalf("resolve: got %v", err)
 	}
 }
