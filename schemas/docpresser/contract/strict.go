@@ -137,8 +137,20 @@ func hex4(doc []byte, at int) (rune, bool) {
 	if at < 0 || at+4 > len(doc) {
 		return 0, false
 	}
-	n, err := strconv.ParseUint(string(doc[at:at+4]), 16, 32)
-	return rune(n), err == nil
+	var r rune
+	for _, c := range doc[at : at+4] {
+		switch {
+		case c >= '0' && c <= '9':
+			r = r<<4 | rune(c-'0')
+		case c >= 'a' && c <= 'f':
+			r = r<<4 | rune(c-'a'+10)
+		case c >= 'A' && c <= 'F':
+			r = r<<4 | rune(c-'A'+10)
+		default:
+			return 0, false
+		}
+	}
+	return r, true
 }
 
 // Decode reads one artifact written under this contract: it applies

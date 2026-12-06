@@ -152,7 +152,7 @@ func TestJSONFields(t *testing.T) {
 		inner
 		Shared  int    `json:"shared"`
 		Skip    string `json:"-"`
-		Dash    string `json:"-,"`
+		Dash    string `json:"-,"` //nolint:staticcheck // the member named "-" is the case under test
 		Plain   string
 		private string
 	}
