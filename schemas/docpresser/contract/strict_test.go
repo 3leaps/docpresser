@@ -190,6 +190,18 @@ func TestDecodeRefusesUnsafeTargets(t *testing.T) {
 		"bytes": &struct {
 			Name []byte `json:"name"`
 		}{},
+		"string option": &struct {
+			Name *int `json:"name,string"`
+		}{},
+		"string option 2": &struct {
+			Name float64 `json:"name,omitempty,string"`
+		}{},
+		"json number": &struct {
+			Name json.Number `json:"name"`
+		}{},
+		"json numbers": &struct {
+			Tags map[string]json.Number `json:"tags"`
+		}{},
 	}
 	for name, v := range targets {
 		err := c.Decode("root.schema.json", doc, v)
@@ -281,5 +293,89 @@ func TestCheckStrictBoundsNumbers(t *testing.T) {
 func TestValidatorPanicIsAnError(t *testing.T) {
 	if err := validate(nil, map[string]any{}); err == nil || !strings.Contains(err.Error(), "schema validator failed") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+type namedString string
+
+func TestDecodeAcceptsNamedStrings(t *testing.T) {
+	c := decodeContract(t)
+	var got struct {
+		Name namedString `json:"name"`
+	}
+	if err := c.Decode("root.schema.json", []byte(`{"name":"42"}`), &got); err != nil || got.Name != "42" {
+		t.Fatalf("got %q, %v", got.Name, err)
+	}
+}
+
+// Nothing already in the destination survives a decode, and a failed decode
+// leaves it unchanged.
+func TestDecodeReplacesDestination(t *testing.T) {
+	c := decodeContract(t)
+	type item struct {
+		Kind string `json:"kind"`
+		Note string `json:"note"`
+	}
+	type target struct {
+		Name  string            `json:"name"`
+		Tags  map[string]string `json:"tags"`
+		Items []item            `json:"items"`
+		Next  *target           `json:"next"`
+	}
+	shared := &target{Name: "shared"}
+	dst := target{Name: "old", Tags: map[string]string{"stale": "x"}, Items: []item{{Kind: "k", Note: "stale"}}, Next: shared}
+	doc := `{"name":"n","tags":{"a":"1"},"items":[{"kind":"k2"}]}`
+	if err := c.Decode("root.schema.json", []byte(doc), &dst); err != nil {
+		t.Fatal(err)
+	}
+	if dst.Name != "n" || len(dst.Tags) != 1 || dst.Tags["stale"] != "" || dst.Items[0].Note != "" || dst.Next != nil || shared.Name != "shared" {
+		t.Fatalf("stale state survived: %+v (shared %+v)", dst, shared)
+	}
+	before := dst
+	if err := c.Decode("root.schema.json", []byte(`{"name":"n","Name":"m"}`), &dst); err == nil {
+		t.Fatal("accepted")
+	}
+	if dst.Name != before.Name || dst.Tags["a"] != "1" {
+		t.Fatalf("failed decode changed the destination: %+v", dst)
+	}
+}
+
+func TestNullOnlyForNullableTargets(t *testing.T) {
+	type inner struct {
+		Kind string `json:"kind"`
+	}
+	type target struct {
+		S   string            `json:"s"`
+		I   int               `json:"i"`
+		B   bool              `json:"b"`
+		St  inner             `json:"st"`
+		P   *inner            `json:"p"`
+		M   map[string]string `json:"m"`
+		L   []string          `json:"l"`
+		LS  []inner           `json:"ls"`
+		MS  map[string]int    `json:"ms"`
+		LP  []*inner          `json:"lp"`
+		PSc *int              `json:"psc"`
+	}
+	typ := reflect.TypeOf(target{})
+	for doc, ok := range map[string]bool{
+		`{"s":null}`:        false,
+		`{"i":null}`:        false,
+		`{"b":null}`:        false,
+		`{"st":null}`:       false,
+		`{"m":{"a":null}}`:  false,
+		`{"l":[null]}`:      false,
+		`{"ls":[null]}`:     false,
+		`{"ms":{"a":null}}`: false,
+		`{"p":null}`:        true,
+		`{"m":null}`:        true,
+		`{"l":null}`:        true,
+		`{"lp":[null]}`:     true,
+		`{"psc":null}`:      true,
+	} {
+		err := exactMembers(mustGeneric(t, doc), typ, "")
+		if (err == nil) != ok {
+			t.Errorf("%s: got %v, want ok=%v", doc, err, ok)
+		}
 	}
 }

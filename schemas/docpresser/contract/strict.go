@@ -206,7 +206,9 @@ func (c *Contract) checked(root string, doc []byte) (any, error) {
 // into v. v must point to a contract-safe type (see checkTarget). Member
 // names must equal a field's JSON name exactly at every depth (encoding/json
 // alone also accepts names that differ in case), unknown members are refused,
-// and a number that a float field would round to zero is refused.
+// null is refused except for pointers, maps and slices, and a number that a
+// float field would round to zero is refused. On success *v is replaced by a
+// freshly decoded value; on failure it is unchanged.
 func (c *Contract) Decode(root string, doc []byte, v any) error {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Pointer || rv.IsNil() {
@@ -223,16 +225,20 @@ func (c *Contract) Decode(root string, doc []byte, v any) error {
 	if err := exactMembers(generic, t, ""); err != nil {
 		return err
 	}
+	// Decode into a fresh value so nothing already in *v survives unvalidated.
+	fresh := reflect.New(t)
 	dec := json.NewDecoder(bytes.NewReader(doc))
 	dec.UseNumber()
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
+	if err := dec.Decode(fresh.Interface()); err != nil {
 		return refuse(CodeArtifactInvalid, "decode into %T: %v", v, err)
 	}
+	rv.Elem().Set(fresh.Elem())
 	return nil
 }
 
 var (
+	jsonNumberType      = reflect.TypeOf(json.Number(""))
 	jsonUnmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
 	textUnmarshalerType = reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
 	targetChecks        sync.Map // reflect.Type -> error (nil when safe)
@@ -261,6 +267,9 @@ func checkType(t reflect.Type, seen map[reflect.Type]bool) error {
 		return nil
 	}
 	seen[t] = true
+	if t == jsonNumberType {
+		return fmt.Errorf("%s converts strings to numbers", t)
+	}
 	if t.Implements(jsonUnmarshalerType) || t.Implements(textUnmarshalerType) ||
 		reflect.PointerTo(t).Implements(jsonUnmarshalerType) || reflect.PointerTo(t).Implements(textUnmarshalerType) {
 		return fmt.Errorf("%s decodes itself", t)
@@ -300,6 +309,9 @@ func checkType(t reflect.Type, seen map[reflect.Type]bool) error {
 			if !ok {
 				continue
 			}
+			if _, opts, _ := strings.Cut(f.Tag.Get("json"), ","); hasOption(opts, "string") {
+				return fmt.Errorf("%s field %s re-parses its value from a string", t, f.Name)
+			}
 			if prev, dup := names[strings.ToLower(name)]; dup {
 				return fmt.Errorf("%s has members %q and %q that differ only in case", t, prev, name)
 			}
@@ -312,6 +324,15 @@ func checkType(t reflect.Type, seen map[reflect.Type]bool) error {
 	default:
 		return fmt.Errorf("%s (%s) is not a contract-safe decode target", t, t.Kind())
 	}
+}
+
+func hasOption(opts, want string) bool {
+	for _, o := range strings.Split(opts, ",") {
+		if o == want {
+			return true
+		}
+	}
+	return false
 }
 
 // fieldName returns the JSON member name encoding/json decodes into f, or
@@ -333,9 +354,18 @@ func fieldName(f reflect.StructField) (string, bool) {
 
 // exactMembers walks a decoded value alongside its contract-safe target type
 // and refuses any object member whose name is not exactly a field's JSON name,
-// and any non-zero number that a float field would hold as zero. Recursion
+// null for a target that cannot hold it (encoding/json would leave the zero
+// value), and any non-zero number that a float field would hold as zero. Recursion
 // follows the value, so it is bounded by the document depth limit.
 func exactMembers(val any, t reflect.Type, at string) error {
+	if val == nil {
+		switch t.Kind() {
+		case reflect.Pointer, reflect.Map, reflect.Slice:
+			return nil
+		default:
+			return refuse(CodeArtifactInvalid, "null at %q cannot be held by %s", at, t)
+		}
+	}
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
