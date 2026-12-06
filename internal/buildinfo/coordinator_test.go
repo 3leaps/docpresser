@@ -32,38 +32,21 @@ func TestCoordinatorDigestOfRunningExecutable(t *testing.T) {
 	}
 }
 
-func TestExecutableDigestBindsToStartIdentity(t *testing.T) {
+func TestFileDigestRefusesWhatItCannotHash(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "exe")
 	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	start, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := executableDigest(path, start)
+	got, err := fileDigest(path)
 	sum := sha256.Sum256([]byte("original"))
 	if err != nil || got != hex.EncodeToString(sum[:]) {
 		t.Fatalf("got %q, %v", got, err)
 	}
-
-	// A different file renamed over the path is not the started executable.
-	repl := filepath.Join(dir, "replacement")
-	if err := os.WriteFile(repl, []byte("replacement"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(repl, path); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := executableDigest(path, start); err == nil || !strings.Contains(err.Error(), "not the file the process started from") {
-		t.Fatalf("replaced executable: got %v", err)
-	}
-
-	if _, err := executableDigest(filepath.Join(dir, "missing"), start); err == nil {
+	if _, err := fileDigest(filepath.Join(dir, "missing")); err == nil {
 		t.Fatal("missing executable accepted")
 	}
-	if _, err := executableDigest(dir, start); err == nil {
+	if _, err := fileDigest(dir); err == nil {
 		t.Fatal("directory accepted")
 	}
 	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
@@ -71,18 +54,14 @@ func TestExecutableDigestBindsToStartIdentity(t *testing.T) {
 		if err := os.WriteFile(locked, []byte("x"), 0o000); err != nil {
 			t.Fatal(err)
 		}
-		info, err := os.Stat(locked)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := executableDigest(locked, info); err == nil {
+		if _, err := fileDigest(locked); err == nil {
 			t.Fatal("unreadable executable accepted")
 		}
 	}
 }
 
 // TestHelperCoordinatorProcess runs only as the helper process of
-// TestReplacementAfterInitInRealProcess.
+// TestLinuxDigestIsTheExecutingImage.
 func TestHelperCoordinatorProcess(t *testing.T) {
 	if os.Getenv("DOCPRESSER_COORDINATOR_HELPER") != "1" {
 		t.Skip("helper process only")
@@ -100,11 +79,12 @@ func TestHelperCoordinatorProcess(t *testing.T) {
 	os.Exit(0)
 }
 
-// A real coordinator process whose executable path is replaced after it
-// initialized reports its own image on Linux and refuses elsewhere.
-func TestReplacementAfterInitInRealProcess(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a running executable cannot be replaced on Windows")
+// On Linux a coordinator process whose executable path is replaced while it
+// runs still reports the digest of the image it is executing. Other
+// platforms make no such guarantee.
+func TestLinuxDigestIsTheExecutingImage(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the executing-image guarantee is Linux-only")
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -160,13 +140,7 @@ func TestReplacementAfterInitInRealProcess(t *testing.T) {
 		got = next("")
 	}
 	sum := sha256.Sum256(original)
-	if runtime.GOOS == "linux" {
-		if want := "digest: " + hex.EncodeToString(sum[:]); got != want {
-			t.Fatalf("got %q, want %q", got, want)
-		}
-		return
-	}
-	if !strings.Contains(got, "not the file the process started from") {
-		t.Fatalf("got %q, want a refusal", got)
+	if want := "digest: " + hex.EncodeToString(sum[:]); got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

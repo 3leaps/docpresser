@@ -134,13 +134,13 @@ identities (`version: "docpresser/v0"`) are refused with the earlier release
 that verifies them.
 
 Run manifests and reports record a coordinator SHA-256 that the process
-reports about itself. On Linux it is the digest of the executing image. On
-other platforms it is the digest of the file at the executable's path, and
-`run` and `verify` fail if that file is replaced after the process
-initializes; a replacement that lands while the process is starting, before
-initialization, is not detected, so the recorded digest can then be the
-replacement's even for an unmodified build. The digest is never an
-attestation: a modified coordinator can report any value.
+reports about itself, read once per process. On Linux it is the digest of the
+executing image. On other platforms it is the digest of the file at the
+executable's path when first read; a replacement or modification of that file
+is not detected, so the digest can differ from the running build if the
+executable changes while docpresser runs. `run` and `verify` fail if the
+executable cannot be read. The digest is never an attestation: a modified
+coordinator can report any value.
 
 ## Out-of-process driver protocol and crash/OOM containment
 
