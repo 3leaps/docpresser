@@ -133,6 +133,15 @@ field only when case is ignored is refused. Artifacts written before contract
 identities (`version: "docpresser/v0"`) are refused with the earlier release
 that verifies them.
 
+Behavior a contract revision encodes in Go rather than in its schemas, the
+reading of case records for `pack` and the comparison rules for `comparator`,
+is pinned by semantic vectors in `schemas/docpresser/semantics/`: inputs and
+what each revision yields for them, with the file's digest pinned in the
+registry. The pack reader, the oracle's own case reader and the oracle's
+comparison are tested against them. The registry holds one revision of each
+such component, and a change that alters a vector needs a new revision.
+Vectors detect drift; they do not prove the rules correct.
+
 Run manifests and reports record a coordinator SHA-256 that the process
 reports about itself, read once per process. On Linux it is the digest of the
 executing image. On other platforms it is the digest of the file at the
