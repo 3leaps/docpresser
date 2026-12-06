@@ -133,6 +133,12 @@ field only when case is ignored is refused. Artifacts written before contract
 identities (`version: "docpresser/v0"`) are refused with the earlier release
 that verifies them.
 
+Run manifests and reports record the coordinator's own SHA-256: of the
+executing image on Linux, and elsewhere of the file at the executable's path,
+checked to be the file found there at process start. The process reports it
+about itself, so it identifies an honestly running build; it is not an
+attestation against a modified coordinator.
+
 ## Out-of-process driver protocol and crash/OOM containment
 
 Subject engines execute as separate OS processes invoked by

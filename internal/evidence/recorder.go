@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash"
+	"io/fs"
 	"os"
 	"runtime"
 	"sync"
@@ -21,20 +23,21 @@ import (
 
 // Recorder writes observations.ndjson and run-manifest.json inside a confined root.
 type Recorder struct {
-	mu        sync.Mutex
-	root      *os.Root
-	obsFile   *os.File
-	obsHash   hash.Hash
-	obsCount  int
-	runID     string
-	profile   string
-	pack      model.BoundInput
-	protocol  string
-	startedAt string
-	subjects  []model.SubjectMetadata
-	manifestC *contract.Contract
-	obsC      *contract.Contract
-	closed    bool
+	mu          sync.Mutex
+	root        *os.Root
+	obsFile     *os.File
+	obsHash     hash.Hash
+	obsCount    int
+	runID       string
+	profile     string
+	pack        model.BoundInput
+	protocol    string
+	startedAt   string
+	subjects    []model.SubjectMetadata
+	manifestC   *contract.Contract
+	coordinator string
+	obsC        *contract.Contract
+	closed      bool
 }
 
 // NewRecorder initializes a confined evidence bundle directory and opens
@@ -62,6 +65,15 @@ func NewRecorder(runDir, runID, profile string, pack model.BoundInput, protocol 
 			return nil, fmt.Errorf("subject %q handshake reports driver protocol %q, want %q", s.Name, s.DriverProtocol, protocol)
 		}
 	}
+	if len(subjects) == 0 {
+		return nil, fmt.Errorf("at least one subject is required")
+	}
+	// Identify the coordinator before writing anything, so a failure leaves
+	// no partial bundle.
+	coordinator, err := buildinfo.CoordinatorSHA256()
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(runDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create evidence directory: %w", err)
 	}
@@ -69,28 +81,30 @@ func NewRecorder(runDir, runID, profile string, pack model.BoundInput, protocol 
 	if err != nil {
 		return nil, fmt.Errorf("open evidence root: %w", err)
 	}
-	obsFile, err := root.OpenFile("observations.ndjson", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	// A run directory holds exactly one run: refuse one that already holds
+	// a manifest or observations rather than replace part of an old bundle.
+	if _, err := root.Lstat("run-manifest.json"); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		_ = root.Close()
+		return nil, fmt.Errorf("run directory %s already holds run-manifest.json or cannot be checked; use a new directory", runDir)
+	}
+	obsFile, err := root.OpenFile("observations.ndjson", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		_ = root.Close()
 		return nil, fmt.Errorf("open observations.ndjson: %w", err)
 	}
-	if len(subjects) == 0 {
-		_ = obsFile.Close()
-		_ = root.Close()
-		return nil, fmt.Errorf("at least one subject is required")
-	}
 	return &Recorder{
-		root:      root,
-		obsFile:   obsFile,
-		obsHash:   sha256.New(),
-		runID:     runID,
-		profile:   profile,
-		pack:      pack,
-		protocol:  protocol,
-		startedAt: time.Now().UTC().Format(time.RFC3339),
-		subjects:  subjects,
-		manifestC: manifestC,
-		obsC:      obsC,
+		root:        root,
+		obsFile:     obsFile,
+		obsHash:     sha256.New(),
+		runID:       runID,
+		profile:     profile,
+		pack:        pack,
+		protocol:    protocol,
+		startedAt:   time.Now().UTC().Format(time.RFC3339),
+		subjects:    subjects,
+		manifestC:   manifestC,
+		coordinator: coordinator,
+		obsC:        obsC,
 	}, nil
 }
 
@@ -135,10 +149,6 @@ func (r *Recorder) Complete(state string) (*model.RunManifest, error) {
 		return nil, fmt.Errorf("close observations.ndjson: %w", err)
 	}
 
-	coordinator, err := buildinfo.CoordinatorSHA256()
-	if err != nil {
-		return nil, err
-	}
 	manifest := model.RunManifest{
 		Contract:          r.manifestC.Ref(),
 		DocpresserVersion: buildinfo.Version(),
@@ -159,7 +169,7 @@ func (r *Recorder) Complete(state string) (*model.RunManifest, error) {
 			GOARCH:            runtime.GOARCH,
 			GoVersion:         runtime.Version(),
 			NumCPU:            runtime.NumCPU(),
-			CoordinatorSHA256: coordinator,
+			CoordinatorSHA256: r.coordinator,
 		},
 		Subjects: r.subjects,
 	}
@@ -172,7 +182,7 @@ func (r *Recorder) Complete(state string) (*model.RunManifest, error) {
 	if err := r.manifestC.Check("run-manifest.schema.json", data); err != nil {
 		return nil, fmt.Errorf("validate run-manifest.json: %w", err)
 	}
-	f, err := r.root.OpenFile("run-manifest.json", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := r.root.OpenFile("run-manifest.json", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open run-manifest.json: %w", err)
 	}

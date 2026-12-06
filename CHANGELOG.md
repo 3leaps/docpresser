@@ -7,7 +7,8 @@
 - Readers resolve each artifact's contract in a fixed registry and refuse an unknown contract, a digest that differs from the registry's, or a contract of another component. Artifacts written before contract identities are refused as `contract_legacy_v0`, naming the release that verifies them (v0.2.5 for the v0.2.x schemas).
 - Artifacts are decoded strictly: invalid UTF-8, escaped unpaired surrogates, a repeated member name at any depth, data after the value, a member name that matches a field only when case is ignored, `null` for a field that cannot hold it, and a non-zero number that a float field would hold as zero are refused. Case records in `cases.ndjson` are validated against a schema for the first time.
 - Case `input_path` values must not contain a backslash, on every platform.
-- The coordinator digest recorded in run manifests and reports is computed from the running executable, bound to the file the process started from. `run` and `verify` fail if the executable cannot be read or the file at its path has been replaced; they no longer record a substitute digest.
+- The coordinator digest recorded in run manifests and reports is the SHA-256 of the executing image on Linux, and elsewhere of the file at the executable's path, which must still be the file found there when the process initialized. `run` and `verify` fail if the executable cannot be read or has been replaced, instead of recording a substitute digest. The digest is self-reported and is not an attestation.
+- `run` refuses an output directory that already holds `run-manifest.json` or `observations.ndjson`.
 
 ## [0.2.5] - 2026-12-03
 

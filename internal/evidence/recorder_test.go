@@ -2,6 +2,7 @@ package evidence
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -109,5 +110,42 @@ func TestNewRecorderRefusesBadBindings(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v", name, err)
 		}
+	}
+}
+
+// A run directory holds one run: an existing manifest or observations file is
+// never replaced, so no old manifest can be left beside new observations.
+func TestNewRecorderRefusesUsedRunDirectory(t *testing.T) {
+	reg, err := contracts.Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	packC, err := reg.Lookup(contracts.PackV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pack := model.BoundInput{SHA256: strings.Repeat("a", 64), Contract: packC.Ref()}
+	subjects := []model.SubjectMetadata{{Name: "s", Role: "target", DriverProtocol: "docpresser-driver/v0"}}
+	for name, existing := range map[string]string{
+		"manifest":     "run-manifest.json",
+		"observations": "observations.ndjson",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "run")
+			if err := os.MkdirAll(dir, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			old := []byte("previous run\n")
+			if err := os.WriteFile(filepath.Join(dir, existing), old, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := NewRecorder(dir, "r", "p", pack, "docpresser-driver/v0", subjects); err == nil {
+				t.Fatal("reused run directory accepted")
+			}
+			got, err := os.ReadFile(filepath.Join(dir, existing))
+			if err != nil || string(got) != string(old) {
+				t.Fatalf("existing %s changed: %q, %v", existing, got, err)
+			}
+		})
 	}
 }

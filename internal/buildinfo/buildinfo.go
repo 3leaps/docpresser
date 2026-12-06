@@ -89,9 +89,15 @@ var coordinatorOnce = sync.OnceValues(func() (string, error) {
 	return executableDigest(path, startExeIdentity)
 })
 
-// CoordinatorSHA256 returns the SHA-256 of the running executable. It fails
-// if the executable cannot be read or the file at its path is no longer the
-// one the process started from.
+// CoordinatorSHA256 returns the SHA-256 of the coordinator executable. On
+// Linux it hashes the executing image (/proc/self/exe). Elsewhere it hashes
+// the file at the executable's path, which must still be the file found there
+// when the process initialized. It fails if the executable cannot be read or
+// has been replaced since then.
+//
+// The value is reported by the running process itself: it identifies an
+// honestly running build and is not an attestation, since a modified
+// coordinator can report any digest.
 func CoordinatorSHA256() (string, error) {
 	return coordinatorOnce()
 }
