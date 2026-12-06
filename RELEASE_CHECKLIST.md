@@ -104,9 +104,9 @@ fault-injection hook used only by the tooling tests), and
 only by the CI baseline scan).
 
 The tag comes only from `DOCPRESSER_RELEASE_TAG`; no target derives it from
-`VERSION`. Every tag-consuming target and script refuses to start while the
-generic `RELEASE_TAG` is set from any origin (environment or `make` command
-line), even to an empty value, so `unset RELEASE_TAG` first.
+`VERSION`. Every release `make` target that takes the tag refuses to start
+while the generic `RELEASE_TAG` is set from any origin (environment or `make`
+command line), even to an empty value, so `unset RELEASE_TAG` first.
 
 ### Tagging (maintainer machine)
 
