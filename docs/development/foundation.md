@@ -26,16 +26,16 @@ The pinned Go module and tool baseline is:
 - Go `1.26.10` (`CGO_ENABLED=0`);
 - `github.com/fulmenhq/gofulmen v0.3.6`, resolved by the release tag to commit
   `8ecab1b6aa075a04fb3213059e71486fc87ca721`;
-- `goneat v0.6.8`.
+- `goneat v0.6.11`.
 
 The CI toolchain is the digest-pinned multi-architecture image:
 
 ```text
-ghcr.io/fulmenhq/goneat-tools-runner-glibc:v0.5.15@sha256:8c6324556e0e8c951b0ad2225f1cb87fad13445b6dcbc83717ace41c6959608e
+ghcr.io/fulmenhq/goneat-tools-runner-glibc:v0.5.18@sha256:4a57e05202758862f712c33f15648890660c991ce35e3404bff1c9820af70ac3
 ```
 
-That image supplies the Go toolchain (`go1.26.10`) and formatting and linting
-tools (`goneat v0.6.8`, `actionlint`, `yamlfmt`, `prettier`, `shfmt`,
+That image supplies the Go toolchain (`go1.26.11`) and formatting and linting
+tools (`goneat v0.6.11`, `actionlint`, `yamlfmt`, `prettier`, `shfmt`,
 `checkmake`, `python3`, `jq`) used by CI. CI sets `GOTOOLCHAIN=local` so Go uses
 the bundled version.
 

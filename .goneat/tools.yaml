@@ -163,7 +163,7 @@ tools:
     name: "shfmt"
     description: "Shell formatter used by goneat lint"
     kind: "go"
-    install_package: "mvdan.cc/sh/v3/cmd/shfmt@v3.13.1"
+    install_package: "mvdan.cc/sh/v3/cmd/shfmt@v3.15.0"
     detect_command: "shfmt --version"
     platforms: ["linux", "darwin", "windows"]
   checkmake:

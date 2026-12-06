@@ -10,9 +10,9 @@ resolve_release_decernor ceremony || {
     echo 'error: trusted Decernor identity/version check failed' >&2
     exit 1
 }
-release_verify_gpg_anchors keys/expected-fingerprints.txt keys/expected-fingerprints.ndjson \
-    docs/security/release-signing-keys.asc || {
+if ! release_verify_gpg_anchors keys/expected-fingerprints.txt keys/expected-fingerprints.ndjson \
+    docs/security/release-signing-keys.asc; then
     echo 'error: committed public pin does not match the fingerprint anchors' >&2
     exit 1
-}
+fi
 echo '[ok] committed public pin matches both fingerprint anchors'
