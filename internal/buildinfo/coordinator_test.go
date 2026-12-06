@@ -1,9 +1,12 @@
 package buildinfo
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -75,5 +78,95 @@ func TestExecutableDigestBindsToStartIdentity(t *testing.T) {
 		if _, err := executableDigest(locked, info); err == nil {
 			t.Fatal("unreadable executable accepted")
 		}
+	}
+}
+
+// TestHelperCoordinatorProcess runs only as the helper process of
+// TestReplacementAfterInitInRealProcess.
+func TestHelperCoordinatorProcess(t *testing.T) {
+	if os.Getenv("DOCPRESSER_COORDINATOR_HELPER") != "1" {
+		t.Skip("helper process only")
+	}
+	fmt.Println("ready")
+	if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
+		fmt.Println("error: stdin:", err)
+		os.Exit(0)
+	}
+	if d, err := CoordinatorSHA256(); err != nil {
+		fmt.Println("error:", err)
+	} else {
+		fmt.Println("digest:", d)
+	}
+	os.Exit(0)
+}
+
+// A real coordinator process whose executable path is replaced after it
+// initialized reports its own image on Linux and refuses elsewhere.
+func TestReplacementAfterInitInRealProcess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a running executable cannot be replaced on Windows")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "coordinator")
+	if err := os.WriteFile(exe, original, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestHelperCoordinatorProcess$")
+	cmd.Env = append(os.Environ(), "DOCPRESSER_COORDINATOR_HELPER=1")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	lines := bufio.NewScanner(stdout)
+	next := func(prefix string) string {
+		for lines.Scan() {
+			if strings.HasPrefix(lines.Text(), prefix) {
+				return lines.Text()
+			}
+		}
+		t.Fatalf("helper ended before %q: %v", prefix, lines.Err())
+		return ""
+	}
+	next("ready")
+
+	replacement := filepath.Join(dir, "replacement")
+	if err := os.WriteFile(replacement, append(append([]byte(nil), original...), 0), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, exe); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stdin.Write([]byte("go\n")); err != nil {
+		t.Fatal(err)
+	}
+	got := next("")
+	for !strings.HasPrefix(got, "digest:") && !strings.HasPrefix(got, "error:") {
+		got = next("")
+	}
+	sum := sha256.Sum256(original)
+	if runtime.GOOS == "linux" {
+		if want := "digest: " + hex.EncodeToString(sum[:]); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+		return
+	}
+	if !strings.Contains(got, "not the file the process started from") {
+		t.Fatalf("got %q, want a refusal", got)
 	}
 }

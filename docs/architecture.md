@@ -133,11 +133,14 @@ field only when case is ignored is refused. Artifacts written before contract
 identities (`version: "docpresser/v0"`) are refused with the earlier release
 that verifies them.
 
-Run manifests and reports record the coordinator's own SHA-256: of the
-executing image on Linux, and elsewhere of the file at the executable's path,
-checked to be the file found there at process start. The process reports it
-about itself, so it identifies an honestly running build; it is not an
-attestation against a modified coordinator.
+Run manifests and reports record a coordinator SHA-256 that the process
+reports about itself. On Linux it is the digest of the executing image. On
+other platforms it is the digest of the file at the executable's path, and
+`run` and `verify` fail if that file is replaced after the process
+initializes; a replacement that lands while the process is starting, before
+initialization, is not detected, so the recorded digest can then be the
+replacement's even for an unmodified build. The digest is never an
+attestation: a modified coordinator can report any value.
 
 ## Out-of-process driver protocol and crash/OOM containment
 
