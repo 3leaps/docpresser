@@ -235,3 +235,32 @@ func TestInputsMustBeReadableByTheReport(t *testing.T) {
 		t.Fatalf("resolve: got %v", err)
 	}
 }
+
+// An input that could not be read is recorded with neither digest nor
+// contract, even when the manifest names its contract.
+func TestUnreadObservationsRecordNothing(t *testing.T) {
+	for name, breakIt := range map[string]func(path string) error{
+		"missing":   os.Remove,
+		"directory": func(p string) error { _ = os.Remove(p); return os.Mkdir(p, 0o750) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			packDir, runDir := specimenCopy(t)
+			if err := breakIt(filepath.Join(runDir, "observations.ndjson")); err != nil {
+				t.Fatal(err)
+			}
+			report, err := Verify(context.Background(), runDir, packDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if report.Verdict != "fail" {
+				t.Fatalf("verdict %q", report.Verdict)
+			}
+			if obs := report.Inputs.Observations; obs.SHA256 != "" || obs.Contract != nil {
+				t.Fatalf("unread observations recorded as %+v", obs)
+			}
+			if report.Inputs.RunManifest.Contract == nil || report.Inputs.Pack.Contract == nil {
+				t.Fatalf("read inputs not recorded: %+v", report.Inputs)
+			}
+		})
+	}
+}

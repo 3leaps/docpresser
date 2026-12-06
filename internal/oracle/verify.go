@@ -312,7 +312,6 @@ func verifyManifest(
 		addFinding("manifest", "", "", contractCode(err, "invalid_observation_contract"), fmt.Sprintf("run-manifest.json observations contract: %v", err))
 		return manifest, nil, false
 	}
-	report.Inputs.Observations.Contract = refOf(obsC)
 	return manifest, obsC, ok
 }
 
@@ -334,6 +333,9 @@ func verifyObservationsStream(
 	if obsC == nil {
 		return nil, false
 	}
+	// Recorded only once the file was read: the contract is the one the
+	// bytes are decoded under below.
+	report.Inputs.Observations.Contract = refOf(obsC)
 	ok := true
 	if manifestDecoded && actualObsSHA != manifest.Observations.SHA256 {
 		addFinding("manifest", "", "", "observations_sha256_mismatch", fmt.Sprintf("observations.ndjson sha256 %s does not match run-manifest.json %s", actualObsSHA, manifest.Observations.SHA256))
