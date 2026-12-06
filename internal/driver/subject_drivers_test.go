@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/3leaps/docpresser/internal/model"
-	v0 "github.com/3leaps/docpresser/schemas/docpresser/v0"
+	contracts "github.com/3leaps/docpresser/schemas/docpresser"
 )
 
 // requireDriverToolchains turns a missing toolchain, engine or failed driver
@@ -192,7 +192,15 @@ func checkUnsupported(t *testing.T, spec string, input string) error {
 	if err != nil {
 		return fmt.Errorf("marshal observation: %w", err)
 	}
-	if err := v0.ValidateObservationBytes(data); err != nil {
+	reg, regErr := contracts.Registry()
+	if regErr != nil {
+		t.Fatal(regErr)
+	}
+	obsC, regErr := reg.Lookup(contracts.ObservationV1)
+	if regErr != nil {
+		t.Fatal(regErr)
+	}
+	if err := obsC.Check("observation.schema.json", data); err != nil {
 		return fmt.Errorf("observation rejected: %w", err)
 	}
 	return nil

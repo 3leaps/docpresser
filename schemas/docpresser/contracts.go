@@ -28,7 +28,7 @@ const (
 	comparatorV1SHA256         = "c6503c5ed32b1531c9c29d1182a3b8580188ea3c320cfddc941b83e221723a51"
 	observationV1SHA256        = "71f4719ca60f862804e1ee2fb6d0252d7ef4ac69ab47483b1b097748aaeabae3"
 	runManifestV1SHA256        = "240913106cca31fdd3187331a41f5cff811599499adf30d775c4f8253504a0b1"
-	verificationReportV1SHA256 = "b4c0b128eaaf2bac0b40d68655558fbc2ffcb29be7a6d46fb13f107d71ac1e0a"
+	verificationReportV1SHA256 = "e9a2b713ad15e012aa89afdc39bb3ee7a658f9d302a4f756104e7ac720c7bbeb"
 )
 
 func entries() []contract.Entry {

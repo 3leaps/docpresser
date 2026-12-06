@@ -397,3 +397,20 @@ func (r *Registry) Open(doc []byte, component string) (*Contract, error) {
 	}
 	return c, nil
 }
+
+// ResolveInput resolves a contract reference that an artifact written under
+// reader records for one of its inputs. The reference must be supported,
+// name a revision of the given component, and be one reader may read.
+func (r *Registry) ResolveInput(reader *Contract, ref Ref, component string) (*Contract, error) {
+	c, err := r.Resolve(ref)
+	if err != nil {
+		return nil, err
+	}
+	if c.id.Component != component {
+		return nil, refuse(CodeIncompatible, "%s records %s where a docpresser.%s contract belongs", reader.id, c.id, component)
+	}
+	if err := r.CheckReads(reader, c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}

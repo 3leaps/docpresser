@@ -11,7 +11,8 @@ import (
 	"testing"
 
 	"github.com/3leaps/docpresser/internal/model"
-	v0 "github.com/3leaps/docpresser/schemas/docpresser/v0"
+	contracts "github.com/3leaps/docpresser/schemas/docpresser"
+	"github.com/3leaps/docpresser/schemas/docpresser/contract"
 )
 
 func TestOracleDependencyBoundary(t *testing.T) {
@@ -51,11 +52,42 @@ func TestVerifyRequiresBothRunAndPack(t *testing.T) {
 	}
 }
 
-func TestCorpusV0Specimens(t *testing.T) {
+// corpus/v0 holds evidence written before contract identities. It stays
+// byte-preserved; every specimen is refused as legacy, naming the release
+// that verifies it, before any other check.
+func TestCorpusV0IsLegacy(t *testing.T) {
 	corpusRoot := filepath.Join("..", "..", "corpus", "v0")
-	if os.Getenv("DOCPRESSER_BOOTSTRAP_CORPUS_V0") == "1" {
-		if err := bootstrapCorpusV0(corpusRoot); err != nil {
-			t.Fatalf("bootstrap corpus/v0: %v", err)
+	entries, err := os.ReadDir(corpusRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 8 {
+		t.Fatalf("corpus/v0 has %d specimens, want 8", len(entries))
+	}
+	for _, e := range entries {
+		base := filepath.Join(corpusRoot, e.Name())
+		report, err := Verify(context.Background(), filepath.Join(base, "run"), filepath.Join(base, "pack"))
+		if err != nil {
+			t.Fatalf("%s: %v", e.Name(), err)
+		}
+		if report.Verdict != "fail" || len(report.Findings) == 0 {
+			t.Fatalf("%s: verdict %q findings %+v", e.Name(), report.Verdict, report.Findings)
+		}
+		first := report.Findings[0]
+		if first.Code != "contract_legacy_v0" || !strings.Contains(first.Message, "docpresser v0.2.5") {
+			t.Fatalf("%s: first finding %+v, want contract_legacy_v0 naming v0.2.5", e.Name(), first)
+		}
+		if report.Inputs.Pack.Contract != nil || report.Comparator != nil {
+			t.Fatalf("%s: legacy pack recorded a contract: %+v", e.Name(), report.Inputs)
+		}
+	}
+}
+
+func TestCorpusV1Specimens(t *testing.T) {
+	corpusRoot := filepath.Join("..", "..", "corpus", "v1")
+	if os.Getenv("DOCPRESSER_BOOTSTRAP_CORPUS_V1") == "1" {
+		if err := bootstrapCorpusV1(corpusRoot); err != nil {
+			t.Fatalf("bootstrap corpus/v1: %v", err)
 		}
 	}
 
@@ -149,7 +181,18 @@ func TestCorpusV0Specimens(t *testing.T) {
 	}
 }
 
-func bootstrapCorpusV0(corpusRoot string) error {
+func bootstrapCorpusV1(corpusRoot string) error {
+	reg, err := contracts.Registry()
+	if err != nil {
+		return err
+	}
+	ref := func(id contract.ID) contract.Ref {
+		c, lookupErr := reg.Lookup(id)
+		if lookupErr != nil {
+			panic(lookupErr)
+		}
+		return c.Ref()
+	}
 	inputYAML := []byte("enabled: true\ncount: 42\n")
 	inputSHA := sha256Hex(inputYAML)
 	canonicalOut := `[{"documents":[{"entries":[[{"t":"str","v":"enabled"},{"t":"bool","v":true}],[{"t":"str","v":"count"},{"t":"int","v":"42"}]],"t":"map"}]}]`
@@ -173,7 +216,6 @@ func bootstrapCorpusV0(corpusRoot string) error {
 	}
 
 	baseObs := model.Observation{
-		Version:        model.Version,
 		CaseID:         baseCase.CaseID,
 		Subject:        "yamlprims-go",
 		Role:           "target",
@@ -219,14 +261,14 @@ func bootstrapCorpusV0(corpusRoot string) error {
 		}
 
 		packDoc := model.Pack{
-			Version:         model.Version,
+			Contract:        ref(contracts.PackV1),
+			Comparator:      ref(contracts.ComparatorV1),
 			State:           "complete",
 			PackKind:        "structcorpus",
 			FormatFamily:    "yaml",
 			Tier:            "smoke",
 			CorpusCommit:    model.StructcorpusPinnedCommit,
 			CorpusProfile:   "yamlprims-core",
-			SchemaSHA256:    v0.SchemaSHA256(),
 			CaseCount:       len(cases),
 			TotalInputBytes: int64(len(inputYAML)),
 			Files: []model.PackFile{
@@ -268,17 +310,20 @@ func bootstrapCorpusV0(corpusRoot string) error {
 		}
 
 		manifest := model.RunManifest{
-			Version:            model.Version,
-			DocpresserVersion:  "specimen",
-			State:              "complete",
-			RunID:              "specimen-" + name,
-			Profile:            "smoke",
-			PackSHA256:         sha256Hex(packBytes),
-			SchemaSHA256:       v0.SchemaSHA256(),
-			ObservationsSHA256: sha256Hex(obsBytes),
-			ObservationCount:   len(obsList),
-			StartedAt:          "2026-11-13T00:00:00Z",
-			CompletedAt:        "2026-11-13T00:00:01Z",
+			Contract:          ref(contracts.RunManifestV1),
+			DocpresserVersion: "specimen",
+			State:             "complete",
+			RunID:             "specimen-" + name,
+			Profile:           "smoke",
+			Pack:              model.BoundInput{SHA256: sha256Hex(packBytes), Contract: ref(contracts.PackV1)},
+			Observations: model.ObservationSet{
+				SHA256:   sha256Hex(obsBytes),
+				Count:    len(obsList),
+				Contract: ref(contracts.ObservationV1),
+			},
+			DriverProtocol: "docpresser-driver/v0",
+			StartedAt:      "2026-11-13T00:00:00Z",
+			CompletedAt:    "2026-11-13T00:00:01Z",
 			Host: model.HostMetadata{
 				GOOS:              "darwin",
 				GOARCH:            "arm64",
@@ -297,6 +342,7 @@ func bootstrapCorpusV0(corpusRoot string) error {
 					Formats:        []string{"yaml", "json"},
 					Operations:     []string{"load_value"},
 					DriverSHA256:   strings.Repeat("b", 64),
+					DriverProtocol: "docpresser-driver/v0",
 				},
 			},
 		}
@@ -317,7 +363,7 @@ func bootstrapCorpusV0(corpusRoot string) error {
 	}
 	// 2. mutated-pack-sha256
 	if err := writeSpecimen("mutated-pack-sha256", []model.PackCase{baseCase}, []model.Observation{baseObs}, func(m *model.RunManifest) {
-		m.PackSHA256 = strings.Repeat("f", 64)
+		m.Pack.SHA256 = strings.Repeat("f", 64)
 	}); err != nil {
 		return err
 	}

@@ -1,10 +1,11 @@
-// Package model defines the governed data structures for docpresser/v0 packs,
-// observations, run manifests, and verification reports.
+// Package model defines the governed data structures for docpresser packs,
+// observations, run manifests, and verification reports. Each artifact
+// records the contract it is written under (see schemas/docpresser).
 package model
 
+import "github.com/3leaps/docpresser/schemas/docpresser/contract"
+
 const (
-	// Version is the governed schema contract identifier for Wave 1.
-	Version = "docpresser/v0"
 	// Generator identifies the deterministic SplitMix64 workload generator.
 	Generator = "splitmix64-docpresser/v1"
 	// StructcorpusPinnedCommit is the default pinned 3leaps/structcorpus commit for Wave 1.
@@ -13,21 +14,21 @@ const (
 
 // Pack represents pack.json in a bound corpus or generated synthetic pack.
 type Pack struct {
-	Version         string     `json:"version"`
-	State           string     `json:"state"`
-	PackKind        string     `json:"pack_kind"`
-	FormatFamily    string     `json:"format_family"`
-	Tier            string     `json:"tier"`
-	Scenario        string     `json:"scenario,omitempty"`
-	Generator       string     `json:"generator,omitempty"`
-	Seed            string     `json:"seed,omitempty"`
-	Scale           string     `json:"scale,omitempty"`
-	CorpusCommit    string     `json:"corpus_commit,omitempty"`
-	CorpusProfile   string     `json:"corpus_profile,omitempty"`
-	SchemaSHA256    string     `json:"schema_sha256"`
-	CaseCount       int        `json:"case_count"`
-	TotalInputBytes int64      `json:"total_input_bytes"`
-	Files           []PackFile `json:"files"`
+	Contract        contract.Ref `json:"contract"`
+	Comparator      contract.Ref `json:"comparator"`
+	State           string       `json:"state"`
+	PackKind        string       `json:"pack_kind"`
+	FormatFamily    string       `json:"format_family"`
+	Tier            string       `json:"tier"`
+	Scenario        string       `json:"scenario,omitempty"`
+	Generator       string       `json:"generator,omitempty"`
+	Seed            string       `json:"seed,omitempty"`
+	Scale           string       `json:"scale,omitempty"`
+	CorpusCommit    string       `json:"corpus_commit,omitempty"`
+	CorpusProfile   string       `json:"corpus_profile,omitempty"`
+	CaseCount       int          `json:"case_count"`
+	TotalInputBytes int64        `json:"total_input_bytes"`
+	Files           []PackFile   `json:"files"`
 }
 
 // PackFile inventories a file inside a pack directory.
@@ -78,7 +79,6 @@ type CaseBudgets struct {
 
 // Observation represents a single line in observations.ndjson.
 type Observation struct {
-	Version        string   `json:"version"`
 	CaseID         string   `json:"case_id"`
 	Subject        string   `json:"subject"`
 	Role           string   `json:"role,omitempty"`
@@ -104,19 +104,33 @@ type Observation struct {
 
 // RunManifest represents run-manifest.json in an evidence bundle directory.
 type RunManifest struct {
-	Version            string            `json:"version"`
-	DocpresserVersion  string            `json:"docpresser_version"`
-	State              string            `json:"state"`
-	RunID              string            `json:"run_id"`
-	Profile            string            `json:"profile"`
-	PackSHA256         string            `json:"pack_sha256"`
-	SchemaSHA256       string            `json:"schema_sha256"`
-	ObservationsSHA256 string            `json:"observations_sha256"`
-	ObservationCount   int               `json:"observation_count"`
-	StartedAt          string            `json:"started_at"`
-	CompletedAt        string            `json:"completed_at"`
-	Host               HostMetadata      `json:"host"`
-	Subjects           []SubjectMetadata `json:"subjects"`
+	Contract          contract.Ref      `json:"contract"`
+	DocpresserVersion string            `json:"docpresser_version"`
+	State             string            `json:"state"`
+	RunID             string            `json:"run_id"`
+	Profile           string            `json:"profile"`
+	Pack              BoundInput        `json:"pack"`
+	Observations      ObservationSet    `json:"observations"`
+	DriverProtocol    string            `json:"driver_protocol"`
+	StartedAt         string            `json:"started_at"`
+	CompletedAt       string            `json:"completed_at"`
+	Host              HostMetadata      `json:"host"`
+	Subjects          []SubjectMetadata `json:"subjects"`
+}
+
+// BoundInput binds an input artifact by content digest and the contract it
+// was read under.
+type BoundInput struct {
+	SHA256   string       `json:"sha256"`
+	Contract contract.Ref `json:"contract"`
+}
+
+// ObservationSet binds observations.ndjson by digest, record count and the
+// contract of its records.
+type ObservationSet struct {
+	SHA256   string       `json:"sha256"`
+	Count    int          `json:"count"`
+	Contract contract.Ref `json:"contract"`
 }
 
 // HostMetadata records the platform and Go runtime executing the coordinator.
@@ -139,21 +153,43 @@ type SubjectMetadata struct {
 	Formats        []string `json:"formats"`
 	Operations     []string `json:"operations"`
 	DriverSHA256   string   `json:"driver_sha256"`
+	DriverProtocol string   `json:"driver_protocol"`
 }
 
 // VerificationReport represents the structured output of the offline oracle.
 type VerificationReport struct {
-	Version             string             `json:"version"`
+	Contract            contract.Ref       `json:"contract"`
 	RunID               string             `json:"run_id"`
 	Profile             string             `json:"profile"`
-	PackSHA256          string             `json:"pack_sha256"`
-	ObservationsSHA256  string             `json:"observations_sha256"`
+	Inputs              ReportInputs       `json:"inputs"`
+	Comparator          *contract.Ref      `json:"comparator,omitempty"`
+	Verifier            Verifier           `json:"verifier"`
 	Verdict             string             `json:"verdict"`
 	Correctness         CorrectnessSummary `json:"correctness"`
 	Containment         ContainmentSummary `json:"containment"`
 	MigrationDivergence MigrationSummary   `json:"migration_divergence"`
 	Telemetry           []SubjectTelemetry `json:"telemetry"`
 	Findings            []Finding          `json:"findings"`
+}
+
+// ReportInputs records each verified input as it was read.
+type ReportInputs struct {
+	Pack         ReportInput `json:"pack"`
+	RunManifest  ReportInput `json:"run_manifest"`
+	Observations ReportInput `json:"observations"`
+}
+
+// ReportInput records an input's content digest and contract, each only when
+// the verifier could read it.
+type ReportInput struct {
+	SHA256   string        `json:"sha256,omitempty"`
+	Contract *contract.Ref `json:"contract,omitempty"`
+}
+
+// Verifier identifies the build that produced a report.
+type Verifier struct {
+	DocpresserVersion string `json:"docpresser_version"`
+	CoordinatorSHA256 string `json:"coordinator_sha256"`
 }
 
 // CorrectnessSummary summarizes Axis 1 (Specification & Canonical Correctness).

@@ -14,8 +14,8 @@ func SummarizeMarkdown(r model.VerificationReport) string {
 	_, _ = fmt.Fprintf(&b, "# Docpresser Qualification Report — `%s`\n\n", r.RunID)
 	_, _ = fmt.Fprintf(&b, "- **Verdict**: `%s`\n", r.Verdict)
 	_, _ = fmt.Fprintf(&b, "- **Profile**: `%s`\n", r.Profile)
-	_, _ = fmt.Fprintf(&b, "- **Pack SHA-256**: `%s`\n", r.PackSHA256)
-	_, _ = fmt.Fprintf(&b, "- **Observations SHA-256**: `%s`\n\n", r.ObservationsSHA256)
+	_, _ = fmt.Fprintf(&b, "- **Pack SHA-256**: `%s`\n", r.Inputs.Pack.SHA256)
+	_, _ = fmt.Fprintf(&b, "- **Observations SHA-256**: `%s`\n\n", r.Inputs.Observations.SHA256)
 
 	b.WriteString("## 1. Correctness Summary\n\n")
 	b.WriteString("| Verdict | Passed | Failed | Unsupported | Inconclusive |\n")

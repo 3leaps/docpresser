@@ -221,6 +221,7 @@ func (c *Client) Metadata() (model.SubjectMetadata, error) {
 		Formats:        append([]string{}, h.Formats...),
 		Operations:     append([]string{}, h.Operations...),
 		DriverSHA256:   c.DriverSHA256,
+		DriverProtocol: h.Version,
 	}, nil
 }
 
@@ -269,7 +270,6 @@ func (c *Client) ExecuteCase(ctx context.Context, pc model.PackCase, inputBytes 
 	}
 
 	obs := model.Observation{
-		Version:      model.Version,
 		CaseID:       pc.CaseID,
 		Subject:      c.Name,
 		Role:         c.Role,

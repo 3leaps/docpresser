@@ -2,6 +2,9 @@
 package buildinfo
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
 	"runtime/debug"
 	"sync"
 )
@@ -54,4 +57,18 @@ func OverrideReadBuildInfo(read func() (*debug.BuildInfo, bool)) (restore func()
 		readBuildInfo = previous
 		mu.Unlock()
 	}
+}
+
+// CoordinatorSHA256 returns the SHA-256 of the running executable. If the
+// executable cannot be read it returns the digest of a fixed marker string.
+func CoordinatorSHA256() string {
+	exe, err := os.Executable()
+	if err == nil {
+		if data, readErr := os.ReadFile(exe); readErr == nil {
+			sum := sha256.Sum256(data)
+			return hex.EncodeToString(sum[:])
+		}
+	}
+	sum := sha256.Sum256([]byte("docpresser coordinator executable unreadable"))
+	return hex.EncodeToString(sum[:])
 }

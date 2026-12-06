@@ -11,3 +11,4 @@ sbom/
 
 # Exact raw-byte corpus specimens; Go tests compare their content and pinned hashes.
 /corpus/v0/
+/corpus/v1/

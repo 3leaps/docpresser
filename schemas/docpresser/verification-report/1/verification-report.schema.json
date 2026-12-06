@@ -15,7 +15,6 @@
     "telemetry",
     "findings",
     "inputs",
-    "comparator",
     "verifier"
   ],
   "properties": {
@@ -317,10 +316,6 @@
         "pack": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "sha256",
-            "contract"
-          ],
           "properties": {
             "sha256": {
               "$ref": "#/$defs/sha256"
@@ -347,10 +342,6 @@
         "run_manifest": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "sha256",
-            "contract"
-          ],
           "properties": {
             "sha256": {
               "$ref": "#/$defs/sha256"
@@ -377,10 +368,6 @@
         "observations": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "sha256",
-            "contract"
-          ],
           "properties": {
             "sha256": {
               "$ref": "#/$defs/sha256"

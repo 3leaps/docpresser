@@ -1,5 +1,6 @@
-// Package oracle implements the zero-trust offline verifier for docpresser/v0
-// evidence bundles against their bound or generated packs.
+// Package oracle implements the zero-trust offline verifier for docpresser
+// evidence bundles against their bound or generated packs. Each input is read
+// under the contract it records, which must be one the report contract reads.
 package oracle
 
 import (
@@ -8,17 +9,66 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/3leaps/docpresser/internal/buildinfo"
 	"github.com/3leaps/docpresser/internal/model"
-	v0 "github.com/3leaps/docpresser/schemas/docpresser/v0"
+	contracts "github.com/3leaps/docpresser/schemas/docpresser"
+	"github.com/3leaps/docpresser/schemas/docpresser/contract"
 )
+
+// inputContracts carries the registry and the report contract through the
+// input checks.
+type inputContracts struct {
+	reg     *contract.Registry
+	reportC *contract.Contract
+}
+
+// open identifies an input document's contract, requires the expected
+// component, and requires the report contract to read it.
+func (ic inputContracts) open(doc []byte, component string) (*contract.Contract, error) {
+	c, err := ic.reg.Open(doc, component)
+	if err != nil {
+		return nil, err
+	}
+	if err := ic.reg.CheckReads(ic.reportC, c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// resolve resolves a reference that reader records for an input, requires the
+// component, and requires the report contract to read it too.
+func (ic inputContracts) resolve(reader *contract.Contract, ref contract.Ref, component string) (*contract.Contract, error) {
+	c, err := ic.reg.ResolveInput(reader, ref, component)
+	if err != nil {
+		return nil, err
+	}
+	if err := ic.reg.CheckReads(ic.reportC, c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// contractCode returns a contract refusal's stable code, or fallback.
+func contractCode(err error, fallback string) string {
+	var ce *contract.Error
+	if errors.As(err, &ce) {
+		return ce.Code
+	}
+	return fallback
+}
+
+func refOf(c *contract.Contract) *contract.Ref {
+	r := c.Ref()
+	return &r
+}
 
 // Verify evaluates an evidence bundle directory (runDir) against its pack directory (packDir).
 // Both paths are required; the oracle never trusts self-reported digests without checking the pack.
@@ -45,13 +95,25 @@ func Verify(ctx context.Context, runDir, packDir string) (*model.VerificationRep
 	}
 	defer func() { _ = runRoot.Close() }()
 
+	reg, err := contracts.Registry()
+	if err != nil {
+		return nil, err
+	}
+	reportC, err := reg.Lookup(contracts.VerificationReportV1)
+	if err != nil {
+		return nil, err
+	}
+	ic := inputContracts{reg: reg, reportC: reportC}
+
 	report := &model.VerificationReport{
-		Version:            model.Version,
-		RunID:              "unknown",
-		Profile:            "unknown",
-		PackSHA256:         strings.Repeat("0", 64),
-		ObservationsSHA256: strings.Repeat("0", 64),
-		Verdict:            "pass",
+		Contract: reportC.Ref(),
+		RunID:    "unknown",
+		Profile:  "unknown",
+		Verifier: model.Verifier{
+			DocpresserVersion: buildinfo.Version(),
+			CoordinatorSHA256: buildinfo.CoordinatorSHA256(),
+		},
+		Verdict: "pass",
 		Correctness: model.CorrectnessSummary{
 			Verdict: "pass",
 		},
@@ -76,26 +138,20 @@ func Verify(ctx context.Context, runDir, packDir string) (*model.VerificationRep
 		})
 	}
 
-	packMeta, actualPackSHA, cases, packOK := verifyPackRoot(packRoot, report, addFinding)
-	if actualPackSHA != "" {
-		report.PackSHA256 = actualPackSHA
-	}
+	packMeta, cases, packOK := verifyPackRoot(ic, packRoot, report, addFinding)
 	if packMeta.Tier != "" {
 		report.Profile = packMeta.Tier
 	}
 
-	manifest, manifestOK := verifyManifest(runRoot, actualPackSHA, report, addFinding)
+	manifest, obsC, manifestOK := verifyManifest(ic, runRoot, report, addFinding)
 	if manifest.RunID != "" {
 		report.RunID = manifest.RunID
 	}
 	if manifest.Profile != "" {
 		report.Profile = manifest.Profile
 	}
-	if len(manifest.ObservationsSHA256) == 64 {
-		report.ObservationsSHA256 = manifest.ObservationsSHA256
-	}
 
-	observations, obsOK := verifyObservationsStream(runRoot, manifest, manifestOK, addFinding)
+	observations, obsOK := verifyObservationsStream(runRoot, manifest, obsC, manifestOK, report, addFinding)
 	if !packOK || !manifestOK || !obsOK {
 		report.Verdict = "fail"
 		if report.Correctness.Failed == 0 {
@@ -110,43 +166,52 @@ func Verify(ctx context.Context, runDir, packDir string) (*model.VerificationRep
 }
 
 func verifyPackRoot(
+	ic inputContracts,
 	packRoot *os.Root,
 	report *model.VerificationReport,
 	addFinding func(axis, caseID, subject, code, msg string),
-) (model.Pack, string, []model.PackCase, bool) {
+) (model.Pack, []model.PackCase, bool) {
 	packBytes, err := readRegularFile(packRoot, "pack.json")
 	if err != nil {
 		addFinding("pack", "", "", "missing_pack_json", fmt.Sprintf("read pack.json: %v", err))
-		return model.Pack{}, "", nil, false
+		return model.Pack{}, nil, false
 	}
-	actualPackSHA := sha256Hex(packBytes)
-	report.PackSHA256 = actualPackSHA
+	report.Inputs.Pack.SHA256 = sha256Hex(packBytes)
+
+	packC, err := ic.open(packBytes, "pack")
+	if err != nil {
+		addFinding("pack", "", "", contractCode(err, "invalid_pack_contract"), fmt.Sprintf("pack.json: %v", err))
+		return model.Pack{}, nil, false
+	}
+	report.Inputs.Pack.Contract = refOf(packC)
 
 	var meta model.Pack
-	if err := v0.Decode(packBytes, "pack.schema.json", &meta); err != nil {
+	if err := packC.Decode("pack.schema.json", packBytes, &meta); err != nil {
 		addFinding("pack", "", "", "invalid_pack_schema", err.Error())
-		return meta, actualPackSHA, nil, false
+		return meta, nil, false
 	}
-	if meta.SchemaSHA256 != v0.SchemaSHA256() {
-		addFinding("pack", "", "", "schema_sha256_mismatch", "pack.json schema_sha256 does not match verifier embedded schemas")
-		return meta, actualPackSHA, nil, false
+	cmpC, err := ic.resolve(packC, meta.Comparator, "comparator")
+	if err != nil {
+		addFinding("pack", "", "", contractCode(err, "invalid_comparator_contract"), fmt.Sprintf("pack.json comparator: %v", err))
+		return meta, nil, false
 	}
+	report.Comparator = refOf(cmpC)
 
 	fileMap := make(map[string]model.PackFile, len(meta.Files))
 	var sumInputBytes int64
 	for _, f := range meta.Files {
 		if _, dup := fileMap[f.Path]; dup {
 			addFinding("pack", "", "", "duplicate_pack_file", fmt.Sprintf("duplicate file %q in pack.json", f.Path))
-			return meta, actualPackSHA, nil, false
+			return meta, nil, false
 		}
 		raw, readErr := readRegularFile(packRoot, f.Path)
 		if readErr != nil {
 			addFinding("pack", "", "", "missing_pack_file", fmt.Sprintf("missing pack file %q: %v", f.Path, readErr))
-			return meta, actualPackSHA, nil, false
+			return meta, nil, false
 		}
 		if int64(len(raw)) != f.Bytes || sha256Hex(raw) != f.SHA256 {
 			addFinding("pack", "", "", "pack_file_tampered", fmt.Sprintf("pack file %q digest or byte length mismatch", f.Path))
-			return meta, actualPackSHA, nil, false
+			return meta, nil, false
 		}
 		if f.Path != "cases.ndjson" {
 			sumInputBytes += f.Bytes
@@ -157,77 +222,106 @@ func verifyPackRoot(
 	casesEntry, ok := fileMap["cases.ndjson"]
 	if !ok {
 		addFinding("pack", "", "", "missing_cases_ndjson", "pack.json files inventory does not list cases.ndjson")
-		return meta, actualPackSHA, nil, false
+		return meta, nil, false
 	}
 	if sumInputBytes != meta.TotalInputBytes {
 		addFinding("pack", "", "", "total_input_bytes_mismatch", "pack.json total_input_bytes does not match listed input files")
-		return meta, actualPackSHA, nil, false
+		return meta, nil, false
 	}
 
 	casesRaw, err := readRegularFile(packRoot, "cases.ndjson")
 	if err != nil {
 		addFinding("pack", "", "", "missing_cases_ndjson", err.Error())
-		return meta, actualPackSHA, nil, false
+		return meta, nil, false
 	}
-	cases, err := parseCases(casesRaw)
+	cases, err := parseCases(packC, casesRaw)
 	if err != nil {
 		addFinding("pack", "", "", "invalid_cases_ndjson", err.Error())
-		return meta, actualPackSHA, nil, false
+		return meta, nil, false
 	}
 	if len(cases) != meta.CaseCount || len(cases) != casesEntry.Records {
 		addFinding("pack", "", "", "case_count_mismatch", fmt.Sprintf("cases.ndjson has %d cases, pack.json expects %d", len(cases), meta.CaseCount))
-		return meta, actualPackSHA, nil, false
+		return meta, nil, false
 	}
 	for _, c := range cases {
 		f, exists := fileMap[c.InputPath]
 		if !exists {
 			addFinding("pack", c.CaseID, "", "unlisted_case_input", fmt.Sprintf("case %q input_path %q is not listed in pack.json", c.CaseID, c.InputPath))
-			return meta, actualPackSHA, nil, false
+			return meta, nil, false
 		}
 		if f.SHA256 != c.InputSHA256 || f.Bytes != c.InputBytes {
 			addFinding("pack", c.CaseID, "", "case_input_digest_mismatch", fmt.Sprintf("case %q input metadata does not match pack.json file entry", c.CaseID))
-			return meta, actualPackSHA, nil, false
+			return meta, nil, false
 		}
 	}
-	return meta, actualPackSHA, cases, true
+	return meta, cases, true
 }
 
+// verifyManifest reads run-manifest.json under its contract and checks its
+// bindings against the pack as actually read: content digest and contract.
+// It returns the observation contract the manifest binds, if supported.
 func verifyManifest(
+	ic inputContracts,
 	runRoot *os.Root,
-	actualPackSHA string,
 	report *model.VerificationReport,
 	addFinding func(axis, caseID, subject, code, msg string),
-) (model.RunManifest, bool) {
+) (model.RunManifest, *contract.Contract, bool) {
 	manifestBytes, err := readRegularFile(runRoot, "run-manifest.json")
 	if err != nil {
 		addFinding("manifest", "", "", "missing_run_manifest", fmt.Sprintf("read run-manifest.json: %v", err))
-		return model.RunManifest{}, false
+		return model.RunManifest{}, nil, false
 	}
+	report.Inputs.RunManifest.SHA256 = sha256Hex(manifestBytes)
+
+	manifestC, err := ic.open(manifestBytes, "run-manifest")
+	if err != nil {
+		addFinding("manifest", "", "", contractCode(err, "invalid_run_manifest_contract"), fmt.Sprintf("run-manifest.json: %v", err))
+		return model.RunManifest{}, nil, false
+	}
+	report.Inputs.RunManifest.Contract = refOf(manifestC)
+
 	var manifest model.RunManifest
-	if err := v0.Decode(manifestBytes, "run-manifest.schema.json", &manifest); err != nil {
+	if err := manifestC.Decode("run-manifest.schema.json", manifestBytes, &manifest); err != nil {
 		addFinding("manifest", "", "", "invalid_run_manifest", err.Error())
-		return manifest, false
+		return manifest, nil, false
 	}
 	ok := true
 	if manifest.State != "complete" {
 		addFinding("manifest", "", "", "incomplete_run", fmt.Sprintf("run-manifest.json state is %q, want \"complete\"", manifest.State))
 		ok = false
 	}
-	if manifest.SchemaSHA256 != v0.SchemaSHA256() {
-		addFinding("manifest", "", "", "schema_sha256_mismatch", "run-manifest.json schema_sha256 does not match verifier embedded schemas")
+	if packSHA := report.Inputs.Pack.SHA256; packSHA != "" && manifest.Pack.SHA256 != packSHA {
+		addFinding("manifest", "", "", "pack_sha256_mismatch", fmt.Sprintf("run-manifest.json pack sha256 %s does not match pack.json %s", manifest.Pack.SHA256, packSHA))
 		ok = false
 	}
-	if actualPackSHA != "" && manifest.PackSHA256 != actualPackSHA {
-		addFinding("manifest", "", "", "pack_sha256_mismatch", fmt.Sprintf("run-manifest.json pack_sha256 %s does not match pack.json %s", manifest.PackSHA256, actualPackSHA))
+	if _, err := ic.resolve(manifestC, manifest.Pack.Contract, "pack"); err != nil {
+		addFinding("manifest", "", "", contractCode(err, "invalid_pack_contract"), fmt.Sprintf("run-manifest.json pack contract: %v", err))
+		ok = false
+	} else if packRef := report.Inputs.Pack.Contract; packRef != nil && manifest.Pack.Contract != *packRef {
+		addFinding("manifest", "", "", "pack_contract_mismatch", fmt.Sprintf("run-manifest.json read the pack under %s, but pack.json records %s", manifest.Pack.Contract.ID, packRef.ID))
 		ok = false
 	}
-	return manifest, ok
+	for _, s := range manifest.Subjects {
+		if s.DriverProtocol != manifest.DriverProtocol {
+			addFinding("manifest", "", s.Name, "driver_protocol_mismatch", fmt.Sprintf("subject %q handshake reported %q, run used %q", s.Name, s.DriverProtocol, manifest.DriverProtocol))
+			ok = false
+		}
+	}
+	obsC, err := ic.resolve(manifestC, manifest.Observations.Contract, "observation")
+	if err != nil {
+		addFinding("manifest", "", "", contractCode(err, "invalid_observation_contract"), fmt.Sprintf("run-manifest.json observations contract: %v", err))
+		return manifest, nil, false
+	}
+	report.Inputs.Observations.Contract = refOf(obsC)
+	return manifest, obsC, ok
 }
 
 func verifyObservationsStream(
 	runRoot *os.Root,
 	manifest model.RunManifest,
+	obsC *contract.Contract,
 	manifestDecoded bool,
+	report *model.VerificationReport,
 	addFinding func(axis, caseID, subject, code, msg string),
 ) ([]model.Observation, bool) {
 	obsBytes, err := readRegularFile(runRoot, "observations.ndjson")
@@ -236,16 +330,20 @@ func verifyObservationsStream(
 		return nil, false
 	}
 	actualObsSHA := sha256Hex(obsBytes)
+	report.Inputs.Observations.SHA256 = actualObsSHA
+	if obsC == nil {
+		return nil, false
+	}
 	ok := true
-	if manifestDecoded && len(manifest.ObservationsSHA256) == 64 && actualObsSHA != manifest.ObservationsSHA256 {
-		addFinding("manifest", "", "", "observations_sha256_mismatch", fmt.Sprintf("observations.ndjson sha256 %s does not match run-manifest.json %s", actualObsSHA, manifest.ObservationsSHA256))
+	if manifestDecoded && actualObsSHA != manifest.Observations.SHA256 {
+		addFinding("manifest", "", "", "observations_sha256_mismatch", fmt.Sprintf("observations.ndjson sha256 %s does not match run-manifest.json %s", actualObsSHA, manifest.Observations.SHA256))
 		ok = false
 	}
 
 	trimmed := bytes.TrimRight(obsBytes, "\r\n")
 	if len(trimmed) == 0 {
-		if manifestDecoded && manifest.ObservationCount != 0 {
-			addFinding("manifest", "", "", "observation_count_mismatch", fmt.Sprintf("observations.ndjson is empty, run-manifest.json expects %d", manifest.ObservationCount))
+		if manifestDecoded && manifest.Observations.Count != 0 {
+			addFinding("manifest", "", "", "observation_count_mismatch", fmt.Sprintf("observations.ndjson is empty, run-manifest.json expects %d", manifest.Observations.Count))
 			return nil, false
 		}
 		return nil, ok
@@ -254,14 +352,14 @@ func verifyObservationsStream(
 	obsList := make([]model.Observation, 0, len(lines))
 	for i, line := range lines {
 		var obs model.Observation
-		if err := v0.Decode(line, "observation.schema.json", &obs); err != nil {
+		if err := obsC.Decode("observation.schema.json", line, &obs); err != nil {
 			addFinding("manifest", "", "", "invalid_observation_schema", fmt.Sprintf("line %d: %v", i+1, err))
 			return nil, false
 		}
 		obsList = append(obsList, obs)
 	}
-	if manifestDecoded && len(obsList) != manifest.ObservationCount {
-		addFinding("manifest", "", "", "observation_count_mismatch", fmt.Sprintf("observations.ndjson has %d records, run-manifest.json expects %d", len(obsList), manifest.ObservationCount))
+	if manifestDecoded && len(obsList) != manifest.Observations.Count {
+		addFinding("manifest", "", "", "observation_count_mismatch", fmt.Sprintf("observations.ndjson has %d records, run-manifest.json expects %d", len(obsList), manifest.Observations.Count))
 		ok = false
 	}
 	return obsList, ok
@@ -628,13 +726,23 @@ func finalizeReport(report *model.VerificationReport) (*model.VerificationReport
 	if err != nil {
 		return nil, fmt.Errorf("marshal verification report: %w", err)
 	}
-	if err := v0.ValidateVerificationReportBytes(raw); err != nil {
+	reg, err := contracts.Registry()
+	if err != nil {
+		return nil, err
+	}
+	reportC, err := reg.Resolve(report.Contract)
+	if err != nil {
+		return nil, err
+	}
+	if err := reportC.Check("verification-report.schema.json", raw); err != nil {
 		return nil, fmt.Errorf("internal error: verification report failed schema validation: %w", err)
 	}
 	return report, nil
 }
 
-func parseCases(data []byte) ([]model.PackCase, error) {
+// parseCases decodes cases.ndjson strictly under the pack contract's case
+// schema and refuses repeated case ids.
+func parseCases(packC *contract.Contract, data []byte) ([]model.PackCase, error) {
 	trimmed := bytes.TrimRight(data, "\r\n")
 	if len(trimmed) == 0 {
 		return nil, fmt.Errorf("cases.ndjson is empty")
@@ -644,17 +752,8 @@ func parseCases(data []byte) ([]model.PackCase, error) {
 	seen := make(map[string]struct{}, len(lines))
 	for i, line := range lines {
 		var c model.PackCase
-		dec := json.NewDecoder(bytes.NewReader(line))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&c); err != nil {
+		if err := packC.Decode("case.schema.json", line, &c); err != nil {
 			return nil, fmt.Errorf("line %d: %w", i+1, err)
-		}
-		var extra any
-		if err := dec.Decode(&extra); err != io.EOF {
-			return nil, fmt.Errorf("line %d has trailing JSON", i+1)
-		}
-		if c.CaseID == "" || len(c.InputSHA256) != 64 || !strings.HasPrefix(c.InputPath, "inputs/") || filepath.ToSlash(filepath.Clean(c.InputPath)) != c.InputPath {
-			return nil, fmt.Errorf("line %d (%s): invalid case metadata", i+1, c.CaseID)
 		}
 		if _, dup := seen[c.CaseID]; dup {
 			return nil, fmt.Errorf("line %d: duplicate case_id %q", i+1, c.CaseID)

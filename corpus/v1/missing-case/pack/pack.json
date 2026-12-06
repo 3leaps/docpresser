@@ -1,0 +1,32 @@
+{
+  "contract": {
+    "id": "docpresser.pack/1",
+    "sha256": "be04495a5de5054c2179c04450972ab2bd1c3f6c4ac99e7a81ad5b43b5dd0ab4"
+  },
+  "comparator": {
+    "id": "docpresser.comparator/1",
+    "sha256": "c6503c5ed32b1531c9c29d1182a3b8580188ea3c320cfddc941b83e221723a51"
+  },
+  "state": "complete",
+  "pack_kind": "structcorpus",
+  "format_family": "yaml",
+  "tier": "smoke",
+  "corpus_commit": "b52fcd090d6879a0bd58ec5a5496c6a4de90504e",
+  "corpus_profile": "yamlprims-core",
+  "case_count": 2,
+  "total_input_bytes": 24,
+  "files": [
+    {
+      "path": "cases.ndjson",
+      "sha256": "31c7bc4f581873c70e69a46e3a6058696ab77c75cdd40ffa1b1b15450877e23c",
+      "bytes": 1238,
+      "records": 2
+    },
+    {
+      "path": "inputs/yaml/smoke-01.yaml",
+      "sha256": "d0ccfd4878f1aa71a010ba7ea92a21a4c8d298de78d5fcd1b235c9692f8198fd",
+      "bytes": 24,
+      "records": 1
+    }
+  ]
+}

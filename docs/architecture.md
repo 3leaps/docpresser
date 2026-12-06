@@ -59,8 +59,11 @@ internal/oracle/                  independent correctness, containment, and dive
 internal/runner/                  profile admission, warm/cold trial scheduling, orchestration
 internal/assets/                  embedded application identity
 drivers/                          optional standalone subject-driver harnesses (built separately)
-corpus/v0/                        tiny hand-authored positive and negative evidence specimens
-schemas/docpresser/v0/            pack, driver-protocol, and evidence JSON Schemas
+corpus/v1/                        tiny positive and negative evidence specimens (current contracts)
+corpus/v0/                        specimens written before contract identities (refused as legacy)
+schemas/docpresser/               contract registry and the schema assets of each contract revision
+schemas/docpresser/contract/      contract identities, digests, registry and strict artifact decoding
+schemas/docpresser/v0/            schemas of artifacts written before contract identities
 profiles/                         named budget, containment, and workload profiles
 pins/                             pinned upstream corpus commits/tags and SHA-256 inventories
 ```
@@ -103,8 +106,32 @@ Docpresser supports two pack sources:
    version, together with independent invariant/digest expectations.
 
 `verify` and `summarize` require both `--run <run-dir>` and `--pack <pack-dir>`
-and verify that the run's recorded `pack_sha256` matches the supplied pack. A run
-directory cannot supply its own input authority.
+and verify that the pack digest and pack contract recorded in the run manifest
+match the supplied pack. A run directory cannot supply its own input authority.
+
+## Artifact contracts
+
+Every artifact records the contract it is written under as `contract: {id,
+sha256}`. An id has the form `docpresser.<component>/<revision>`; the digest is
+the SHA-256 of a manifest listing the contract's schema assets. The supported
+contracts are a fixed registry built into each release, and a reader refuses an
+artifact whose contract is unknown, whose digest differs from the registry's,
+or that belongs to another component.
+
+| Component | Records |
+| --- | --- |
+| `pack` (`pack.json`, `cases.ndjson` records) | its own contract and the `comparator` contract its expectations target |
+| `comparator` | behavior only: the oracle's comparison rules |
+| `observation` (`observations.ndjson` records) | nothing; the run manifest binds their contract |
+| `run-manifest` | its own contract; the pack's digest and contract; the observations' digest, count and contract; the driver protocol, overall and per subject |
+| `verification-report` | its own contract; each input's digest and contract as read; the comparator contract; the verifier build |
+
+Each contract states which input contracts it may read. Artifacts are decoded
+strictly: a repeated member name at any depth, invalid UTF-8, an escaped
+unpaired surrogate, data after the value, or a member name that matches a
+field only when case is ignored is refused. Artifacts written before contract
+identities (`version: "docpresser/v0"`) are refused with the earlier release
+that verifies them.
 
 ## Out-of-process driver protocol and crash/OOM containment
 

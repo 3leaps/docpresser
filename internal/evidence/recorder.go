@@ -15,26 +15,53 @@ import (
 
 	"github.com/3leaps/docpresser/internal/buildinfo"
 	"github.com/3leaps/docpresser/internal/model"
-	v0 "github.com/3leaps/docpresser/schemas/docpresser/v0"
+	contracts "github.com/3leaps/docpresser/schemas/docpresser"
+	"github.com/3leaps/docpresser/schemas/docpresser/contract"
 )
 
 // Recorder writes observations.ndjson and run-manifest.json inside a confined root.
 type Recorder struct {
-	mu         sync.Mutex
-	root       *os.Root
-	obsFile    *os.File
-	obsHash    hash.Hash
-	obsCount   int
-	runID      string
-	profile    string
-	packSHA256 string
-	startedAt  string
-	subjects   []model.SubjectMetadata
-	closed     bool
+	mu        sync.Mutex
+	root      *os.Root
+	obsFile   *os.File
+	obsHash   hash.Hash
+	obsCount  int
+	runID     string
+	profile   string
+	pack      model.BoundInput
+	protocol  string
+	startedAt string
+	subjects  []model.SubjectMetadata
+	manifestC *contract.Contract
+	obsC      *contract.Contract
+	closed    bool
 }
 
-// NewRecorder initializes a confined evidence bundle directory and opens observations.ndjson.
-func NewRecorder(runDir, runID, profile, packSHA256 string, subjects []model.SubjectMetadata) (*Recorder, error) {
+// NewRecorder initializes a confined evidence bundle directory and opens
+// observations.ndjson. pack binds the pack the run reads; protocol is the
+// driver protocol the coordinator speaks, and every subject's handshake must
+// report the same one.
+func NewRecorder(runDir, runID, profile string, pack model.BoundInput, protocol string, subjects []model.SubjectMetadata) (*Recorder, error) {
+	reg, err := contracts.Registry()
+	if err != nil {
+		return nil, err
+	}
+	manifestC, err := reg.Lookup(contracts.RunManifestV1)
+	if err != nil {
+		return nil, err
+	}
+	obsC, err := reg.Lookup(contracts.ObservationV1)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := reg.ResolveInput(manifestC, pack.Contract, "pack"); err != nil {
+		return nil, fmt.Errorf("pack contract: %w", err)
+	}
+	for _, s := range subjects {
+		if s.DriverProtocol != protocol {
+			return nil, fmt.Errorf("subject %q handshake reports driver protocol %q, want %q", s.Name, s.DriverProtocol, protocol)
+		}
+	}
 	if err := os.MkdirAll(runDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create evidence directory: %w", err)
 	}
@@ -53,14 +80,17 @@ func NewRecorder(runDir, runID, profile, packSHA256 string, subjects []model.Sub
 		return nil, fmt.Errorf("at least one subject is required")
 	}
 	return &Recorder{
-		root:       root,
-		obsFile:    obsFile,
-		obsHash:    sha256.New(),
-		runID:      runID,
-		profile:    profile,
-		packSHA256: packSHA256,
-		startedAt:  time.Now().UTC().Format(time.RFC3339),
-		subjects:   subjects,
+		root:      root,
+		obsFile:   obsFile,
+		obsHash:   sha256.New(),
+		runID:     runID,
+		profile:   profile,
+		pack:      pack,
+		protocol:  protocol,
+		startedAt: time.Now().UTC().Format(time.RFC3339),
+		subjects:  subjects,
+		manifestC: manifestC,
+		obsC:      obsC,
 	}, nil
 }
 
@@ -71,12 +101,11 @@ func (r *Recorder) Record(obs model.Observation) error {
 	if r.closed {
 		return fmt.Errorf("evidence recorder is already closed")
 	}
-	obs.Version = model.Version
 	line, err := json.Marshal(obs)
 	if err != nil {
 		return fmt.Errorf("marshal observation: %w", err)
 	}
-	if err := v0.ValidateObservationBytes(line); err != nil {
+	if err := r.obsC.Check("observation.schema.json", line); err != nil {
 		return fmt.Errorf("invalid observation for case %q: %w", obs.CaseID, err)
 	}
 	line = append(line, '\n')
@@ -107,23 +136,26 @@ func (r *Recorder) Complete(state string) (*model.RunManifest, error) {
 	}
 
 	manifest := model.RunManifest{
-		Version:            model.Version,
-		DocpresserVersion:  buildinfo.Version(),
-		State:              state,
-		RunID:              r.runID,
-		Profile:            r.profile,
-		PackSHA256:         r.packSHA256,
-		SchemaSHA256:       v0.SchemaSHA256(),
-		ObservationsSHA256: hex.EncodeToString(r.obsHash.Sum(nil)),
-		ObservationCount:   r.obsCount,
-		StartedAt:          r.startedAt,
-		CompletedAt:        time.Now().UTC().Format(time.RFC3339),
+		Contract:          r.manifestC.Ref(),
+		DocpresserVersion: buildinfo.Version(),
+		State:             state,
+		RunID:             r.runID,
+		Profile:           r.profile,
+		Pack:              r.pack,
+		Observations: model.ObservationSet{
+			SHA256:   hex.EncodeToString(r.obsHash.Sum(nil)),
+			Count:    r.obsCount,
+			Contract: r.obsC.Ref(),
+		},
+		DriverProtocol: r.protocol,
+		StartedAt:      r.startedAt,
+		CompletedAt:    time.Now().UTC().Format(time.RFC3339),
 		Host: model.HostMetadata{
 			GOOS:              runtime.GOOS,
 			GOARCH:            runtime.GOARCH,
 			GoVersion:         runtime.Version(),
 			NumCPU:            runtime.NumCPU(),
-			CoordinatorSHA256: coordinatorDigest(),
+			CoordinatorSHA256: buildinfo.CoordinatorSHA256(),
 		},
 		Subjects: r.subjects,
 	}
@@ -133,7 +165,7 @@ func (r *Recorder) Complete(state string) (*model.RunManifest, error) {
 		return nil, fmt.Errorf("marshal run-manifest.json: %w", err)
 	}
 	data = append(data, '\n')
-	if err := v0.ValidateRunManifestBytes(data); err != nil {
+	if err := r.manifestC.Check("run-manifest.schema.json", data); err != nil {
 		return nil, fmt.Errorf("validate run-manifest.json: %w", err)
 	}
 	f, err := r.root.OpenFile("run-manifest.json", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
@@ -153,16 +185,4 @@ func (r *Recorder) Complete(state string) (*model.RunManifest, error) {
 		return nil, fmt.Errorf("close run-manifest.json: %w", closeErr)
 	}
 	return &manifest, nil
-}
-
-func coordinatorDigest() string {
-	exe, err := os.Executable()
-	if err == nil {
-		if data, readErr := os.ReadFile(exe); readErr == nil {
-			sum := sha256.Sum256(data)
-			return hex.EncodeToString(sum[:])
-		}
-	}
-	sum := sha256.Sum256([]byte(model.Version))
-	return hex.EncodeToString(sum[:])
 }
