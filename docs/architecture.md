@@ -28,14 +28,14 @@ Bootstrap baseline:
   at `v0.2.0` (`b0f95f9733805ceee5ea16d52b035021e3245531`), retaining MIT
   provenance notices while dual-licensing Docpresser contributions under
   `MIT OR Apache-2.0`.
-- Go toolchain baseline: Go `1.26.10`+ (`GOTOOLCHAIN=local` in CI).
+- Go toolchain baseline: Go `1.26.11`+ (`GOTOOLCHAIN=local` in CI).
 - Foundation library: `github.com/fulmenhq/gofulmen v0.3.6`
   (`8ecab1b6aa075a04fb3213059e71486fc87ca721`) for embedded identity, typed
   configuration, structured stderr logging, signal handling, catalog exit codes,
   offline JSON Schema validation, and bounded path discovery.
 - Maintainer & CI runner image:
-  `ghcr.io/fulmenhq/goneat-tools-runner-glibc:v0.5.15@sha256:8c6324556e0e8c951b0ad2225f1cb87fad13445b6dcbc83717ace41c6959608e`
-  (`goneat v0.6.8`).
+  `ghcr.io/fulmenhq/goneat-tools-runner-glibc:v0.5.18@sha256:4a57e05202758862f712c33f15648890660c991ce35e3404bff1c9820af70ac3`
+  (`goneat v0.6.11`).
 - Initial corpus pin (Wave 1): [`3leaps/structcorpus`](https://github.com/3leaps/structcorpus)
   commit `b52fcd090d6879a0bd58ec5a5496c6a4de90504e` (upgrading to a signed
   `structcorpus` release tag once published).

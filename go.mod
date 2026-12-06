@@ -1,6 +1,6 @@
 module github.com/3leaps/docpresser
 
-go 1.26.10
+go 1.26.11
 
 require (
 	github.com/fulmenhq/gofulmen v0.3.6

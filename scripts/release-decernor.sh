@@ -74,11 +74,11 @@ release_verify_gpg_anchors() {
             return 1
         }
     done
-    derived="$("$RELEASE_DECERNOR_BIN" fingerprint "$pin" --class public --kind gpg \
-        --format ndjson --path-mode none --gpg-role primary)" || {
+    if ! derived="$("$RELEASE_DECERNOR_BIN" fingerprint "$pin" --class public --kind gpg \
+        --format ndjson --path-mode none --gpg-role primary)"; then
         echo 'error: Decernor could not derive the public primary fingerprint' >&2
         return 1
-    }
+    fi
     python3 - "$derived" "$txt" "$ndjson" << 'PY' || return 1
 import json
 import pathlib

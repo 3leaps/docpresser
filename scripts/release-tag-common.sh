@@ -72,16 +72,16 @@ tag_identity() {
         tag_die 'infosec tagger identity required'
         return 1
     }
-    [[ "$DOCPRESSER_TAGGER_NAME" != *$'\n'* && "$DOCPRESSER_TAGGER_NAME" != *$'\r'* &&
-        "$DOCPRESSER_TAGGER_NAME" != *'<'* && "$DOCPRESSER_TAGGER_NAME" != *'>'* ]] || {
+    if ! [[ "$DOCPRESSER_TAGGER_NAME" != *$'\n'* && "$DOCPRESSER_TAGGER_NAME" != *$'\r'* &&
+        "$DOCPRESSER_TAGGER_NAME" != *'<'* && "$DOCPRESSER_TAGGER_NAME" != *'>'* ]]; then
         tag_die 'invalid tagger name'
         return 1
-    }
-    [[ "$DOCPRESSER_TAGGER_EMAIL" != *$'\n'* && "$DOCPRESSER_TAGGER_EMAIL" != *$'\r'* &&
-        "$DOCPRESSER_TAGGER_EMAIL" != *'<'* && "$DOCPRESSER_TAGGER_EMAIL" != *'>'* ]] || {
+    fi
+    if ! [[ "$DOCPRESSER_TAGGER_EMAIL" != *$'\n'* && "$DOCPRESSER_TAGGER_EMAIL" != *$'\r'* &&
+        "$DOCPRESSER_TAGGER_EMAIL" != *'<'* && "$DOCPRESSER_TAGGER_EMAIL" != *'>'* ]]; then
         tag_die 'invalid tagger email'
         return 1
-    }
+    fi
 }
 
 tag_version() {
@@ -93,11 +93,11 @@ tag_version() {
 }
 
 tag_message_file() {
-    [[ -n "${DOCPRESSER_TAG_MESSAGE_DIR:-}" && -d "$DOCPRESSER_TAG_MESSAGE_DIR" &&
-        ! -L "$DOCPRESSER_TAG_MESSAGE_DIR" ]] || {
+    if ! [[ -n "${DOCPRESSER_TAG_MESSAGE_DIR:-}" && -d "$DOCPRESSER_TAG_MESSAGE_DIR" &&
+        ! -L "$DOCPRESSER_TAG_MESSAGE_DIR" ]]; then
         tag_die 'tag message directory required'
         return 1
-    }
+    fi
     [[ "${DOCPRESSER_TAG_MESSAGE_DIR%/}" == */"$DOCPRESSER_RELEASE_TAG" ]] || {
         tag_die 'message directory must end in tag'
         return 1

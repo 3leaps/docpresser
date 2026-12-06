@@ -11,7 +11,7 @@ import (
 
 func TestNoStructdocPackageOrCParserLink(t *testing.T) {
 	cmd := exec.Command("go", "list", "-deps", "-json", "github.com/3leaps/docpresser/...")
-	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=go1.26.10", "CGO_ENABLED=0")
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "CGO_ENABLED=0")
 	output, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("go list failed: %v", err)
