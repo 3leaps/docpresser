@@ -159,3 +159,29 @@ func TestCaseV1Schema(t *testing.T) {
 		}
 	}
 }
+
+func TestReadCompatibility(t *testing.T) {
+	r := reg(t)
+	get := func(id contract.ID) *contract.Contract {
+		c, err := r.Lookup(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	all := []contract.ID{PackV1, ComparatorV1, ObservationV1, RunManifestV1, VerificationReportV1}
+	allowed := map[contract.ID]map[contract.ID]bool{
+		RunManifestV1:        {PackV1: true, ObservationV1: true},
+		VerificationReportV1: {PackV1: true, ObservationV1: true, RunManifestV1: true, ComparatorV1: true},
+	}
+	for _, reader := range all {
+		for _, input := range all {
+			err := r.CheckReads(get(reader), get(input))
+			if want := allowed[reader][input]; want != (err == nil) {
+				t.Errorf("%s reads %s: got %v, want allowed=%v", reader, input, err, want)
+			} else if err != nil && codeOf(err) != contract.CodeIncompatible {
+				t.Errorf("%s reads %s: got %v, want %s", reader, input, err, contract.CodeIncompatible)
+			}
+		}
+	}
+}
