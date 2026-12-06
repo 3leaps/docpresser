@@ -489,7 +489,7 @@ func evaluateSingleCase(
 	budgetBreached := false
 	if pc.Budgets != nil {
 		*hasContainment = true
-		if pc.Budgets.MaxWallMs > 0 && obs.DurationNs > pc.Budgets.MaxWallMs*1_000_000 {
+		if pc.Budgets.MaxWallMs > 0 && wallExceeded(obs.DurationNs, pc.Budgets.MaxWallMs) {
 			budgetBreached = true
 			report.Containment.TimeoutExceeded++
 			addFinding("containment", pc.CaseID, subj.Name, "wall_budget_exceeded", fmt.Sprintf("duration %d ns exceeded budget %d ms", obs.DurationNs, pc.Budgets.MaxWallMs))
@@ -716,6 +716,15 @@ func percentile(sorted []int64, q float64) int64 {
 		idx = len(sorted) - 1
 	}
 	return sorted[idx]
+}
+
+// wallExceeded reports whether durationNs exceeds maxWallMs milliseconds. A
+// budget too large to express in nanoseconds cannot be exceeded.
+func wallExceeded(durationNs, maxWallMs int64) bool {
+	if maxWallMs > math.MaxInt64/1_000_000 {
+		return false
+	}
+	return durationNs > maxWallMs*1_000_000
 }
 
 func amplificationRatio(inputBytes, outputBytes int64) float64 {
