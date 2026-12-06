@@ -8,10 +8,10 @@
   "run_id": "specimen-valid-smoke",
   "profile": "smoke",
   "pack": {
-    "sha256": "6102645291febc3ca8d32b277468cdba2a73ee735b0106d1af235d082dd5107e",
+    "sha256": "feb83aa4dd3e3a873f75da208edcddea60486edece6c445e52ce6f29c3cc8206",
     "contract": {
       "id": "docpresser.pack/1",
-      "sha256": "be04495a5de5054c2179c04450972ab2bd1c3f6c4ac99e7a81ad5b43b5dd0ab4"
+      "sha256": "fca21dc027fb5a490cbcc30b80ec0d5707d601d6049ee4a74738cbdfd918b4eb"
     }
   },
   "observations": {

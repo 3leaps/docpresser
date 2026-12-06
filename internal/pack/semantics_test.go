@@ -31,41 +31,43 @@ func TestPackV1SemanticVectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file := semvec.Load[packVector](t, contracts.PackV1)
 	seen := map[string]bool{}
-	for i := range file.Vectors {
-		v := &file.Vectors[i]
-		if v.Name == "" || seen[v.Name] {
-			t.Fatalf("vector %d: name %q is empty or repeated", i, v.Name)
-		}
-		seen[v.Name] = true
-		body, err := semvec.Body(v.NDJSON, v.BytesHex, v.Fill)
-		if err != nil {
-			t.Fatalf("%s: %v", v.Name, err)
-		}
-		var got packOutcome
-		if cases, err := ParseCasesNDJSON(packC, body); err != nil {
-			got.Refused = true
-		} else {
-			got.Cases = cases
+	for _, set := range semvec.LoadSets[packVector](t, contracts.PackV1) {
+		file := set.File
+		for i := range file.Vectors {
+			v := &file.Vectors[i]
+			if v.Name == "" || seen[v.Name] {
+				t.Fatalf("vector %d: name %q is empty or repeated", i, v.Name)
+			}
+			seen[v.Name] = true
+			body, err := semvec.Body(v.NDJSON, v.BytesHex, v.Fill)
+			if err != nil {
+				t.Fatalf("%s: %v", v.Name, err)
+			}
+			var got packOutcome
+			if cases, err := ParseCasesNDJSON(packC, body); err != nil {
+				got.Refused = true
+			} else {
+				got.Cases = cases
+			}
+			if semvec.Bootstrapping() {
+				raw, err := semvec.Outcome(got, v.Fill)
+				if err != nil {
+					t.Fatal(err)
+				}
+				v.Want = raw
+				continue
+			}
+			ok, gotJSON, err := semvec.Equal(got, v.Want, v.Fill)
+			if err != nil {
+				t.Fatalf("%s: %v", v.Name, err)
+			}
+			if !ok {
+				t.Errorf("%s:\n got  %s\n want %s", v.Name, gotJSON, v.Want)
+			}
 		}
 		if semvec.Bootstrapping() {
-			raw, err := semvec.Outcome(got, v.Fill)
-			if err != nil {
-				t.Fatal(err)
-			}
-			v.Want = raw
-			continue
+			semvec.Write(t, set)
 		}
-		ok, gotJSON, err := semvec.Equal(got, v.Want, v.Fill)
-		if err != nil {
-			t.Fatalf("%s: %v", v.Name, err)
-		}
-		if !ok {
-			t.Errorf("%s:\n got  %s\n want %s", v.Name, gotJSON, v.Want)
-		}
-	}
-	if semvec.Bootstrapping() {
-		semvec.Write(t, contracts.PackV1, file)
 	}
 }

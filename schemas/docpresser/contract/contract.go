@@ -98,6 +98,10 @@ func validAssetName(name string) bool {
 	return true
 }
 
+// VectorsName is the manifest name under which a contract binds its
+// normative semantic vectors.
+const VectorsName = "semantics/normative.json"
+
 // Manifest returns the exact manifest text for a contract:
 //
 //	docpresser-contract-manifest/1
@@ -107,30 +111,54 @@ func validAssetName(name string) bool {
 // Every line ends in LF, including the last. Asset names must be unique safe
 // relative paths. A behavior-only contract has no asset lines.
 func Manifest(id ID, assets []Asset) ([]byte, error) {
+	return ManifestWithVectors(id, assets, "")
+}
+
+// ManifestWithVectors is Manifest with one more line when vectorsSHA256 is
+// set: the digest of the contract's normative semantic vector file, under
+// VectorsName, sorted with the asset lines. The vector file itself is not an
+// asset; only its digest is bound.
+func ManifestWithVectors(id ID, assets []Asset, vectorsSHA256 string) ([]byte, error) {
 	if !id.valid() {
 		return nil, refuse(CodeMalformed, "invalid contract id %+v", id)
 	}
-	sorted := append([]Asset(nil), assets...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
-	var buf bytes.Buffer
-	buf.WriteString(ManifestFormat + "\n")
-	buf.WriteString("component " + id.Component + "/" + strconv.Itoa(id.Revision) + "\n")
-	for i, a := range sorted {
+	type line struct{ name, sha string }
+	lines := make([]line, 0, len(assets)+1)
+	for _, a := range assets {
 		if !validAssetName(a.Name) {
 			return nil, refuse(CodeMalformed, "asset name %q is not a safe relative path", a.Name)
 		}
-		if i > 0 && sorted[i-1].Name == a.Name {
-			return nil, refuse(CodeMalformed, "asset name %q is repeated", a.Name)
-		}
 		sum := sha256.Sum256(a.Data)
-		buf.WriteString(hex.EncodeToString(sum[:]) + "  " + a.Name + "\n")
+		lines = append(lines, line{a.Name, hex.EncodeToString(sum[:])})
+	}
+	if vectorsSHA256 != "" {
+		if !digestPattern.MatchString(vectorsSHA256) {
+			return nil, refuse(CodeMalformed, "semantic vectors digest %q is not lowercase hex SHA-256", vectorsSHA256)
+		}
+		lines = append(lines, line{VectorsName, vectorsSHA256})
+	}
+	sort.Slice(lines, func(i, j int) bool { return lines[i].name < lines[j].name })
+	var buf bytes.Buffer
+	buf.WriteString(ManifestFormat + "\n")
+	buf.WriteString("component " + id.Component + "/" + strconv.Itoa(id.Revision) + "\n")
+	for i, l := range lines {
+		if i > 0 && lines[i-1].name == l.name {
+			return nil, refuse(CodeMalformed, "asset name %q is repeated", l.name)
+		}
+		buf.WriteString(l.sha + "  " + l.name + "\n")
 	}
 	return buf.Bytes(), nil
 }
 
 // Digest returns the lowercase hex SHA-256 of the contract manifest.
 func Digest(id ID, assets []Asset) (string, error) {
-	manifest, err := Manifest(id, assets)
+	return DigestWithVectors(id, assets, "")
+}
+
+// DigestWithVectors returns the lowercase hex SHA-256 of the contract
+// manifest including its normative semantic vectors line, if any.
+func DigestWithVectors(id ID, assets []Asset, vectorsSHA256 string) (string, error) {
+	manifest, err := ManifestWithVectors(id, assets, vectorsSHA256)
 	if err != nil {
 		return "", err
 	}

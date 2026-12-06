@@ -136,14 +136,18 @@ that verifies them.
 Behavior a contract revision encodes in Go rather than in its schemas, the
 reading of case records for `pack` and the comparison rules for `comparator`,
 is pinned by semantic vectors in `schemas/docpresser/semantics/`: inputs and
-what each revision yields for them, with each file's digest pinned beside it.
-Only tests read the vectors; they are not built into docpresser. The pack reader, the oracle's own case reader and the oracle's
-comparison are tested against them. The registry holds one revision of each
-such component. The vectors are not part of the contract digest: an artifact
-records the revision only, so a reader cannot tell whether the behavior behind
-a revision changed. The rule that a change altering a vector needs a new
-revision is kept by review of the pinned digest, not enforced mechanically.
-Vectors detect drift; they do not prove the rules correct.
+what each revision yields for them. Each such revision has a normative vector
+set whose SHA-256 is a line of its contract manifest, under
+`semantics/normative.json`, so the contract digest covers the normative
+vectors as it covers schema assets: changing them changes the digest, and a
+reader refuses artifacts that record the old one. A revision may also have a
+supplementary regression set, versioned on its own and pinned beside the
+vectors, which can grow after the revision ships without changing the
+contract digest. Only tests read the vectors; they are not built into
+docpresser. The pack reader, the oracle's own case reader and the oracle's
+comparison are tested against both sets. The registry holds one revision of
+each such component. Vectors detect drift; they do not prove the rules
+correct.
 
 Run manifests and reports record a coordinator SHA-256 that the process
 reports about itself, read once per process. On Linux it is the digest of the

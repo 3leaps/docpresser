@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	contracts "github.com/3leaps/docpresser/schemas/docpresser"
+	"github.com/3leaps/docpresser/schemas/docpresser/semantics"
 )
 
 type vec struct {
@@ -13,7 +14,7 @@ type vec struct {
 
 func TestParseAcceptsAVectorFile(t *testing.T) {
 	doc := `{"contract":"docpresser.comparator/1","about":"a","vectors":[{"name":"v"}]}` + "\n \t\n"
-	f, err := Parse[vec](contracts.ComparatorV1, []byte(doc))
+	f, err := Parse[vec](contracts.ComparatorV1, []byte(doc), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,17 +26,18 @@ func TestParseAcceptsAVectorFile(t *testing.T) {
 func TestParseRefuses(t *testing.T) {
 	head := `{"contract":"docpresser.comparator/1","about":"a",`
 	for name, tc := range map[string]struct{ doc, want string }{
-		"empty vectors":         {head + `"vectors":[]}`, "no vectors"},
-		"null vectors":          {head + `"vectors":null}`, "no vectors"},
-		"omitted vectors":       {`{"contract":"docpresser.comparator/1","about":"a"}`, "no vectors"},
-		"closing bracket after": {head + `"vectors":[{"name":"v"}]}]`, "data after the document"},
-		"closing brace after":   {head + `"vectors":[{"name":"v"}]}}`, "data after the document"},
-		"second document":       {head + `"vectors":[{"name":"v"}]}{}`, "data after the document"},
-		"other contract":        {`{"contract":"docpresser.pack/1","about":"a","vectors":[{"name":"v"}]}`, "names contract"},
-		"unknown member":        {head + `"vectors":[{"name":"v","x":1}]}`, "unknown field"},
-		"empty file":            {``, "EOF"},
+		"empty vectors":              {head + `"vectors":[]}`, "no vectors"},
+		"null vectors":               {head + `"vectors":null}`, "no vectors"},
+		"omitted vectors":            {`{"contract":"docpresser.comparator/1","about":"a"}`, "no vectors"},
+		"closing bracket after":      {head + `"vectors":[{"name":"v"}]}]`, "data after the document"},
+		"closing brace after":        {head + `"vectors":[{"name":"v"}]}}`, "data after the document"},
+		"second document":            {head + `"vectors":[{"name":"v"}]}{}`, "data after the document"},
+		"other contract":             {`{"contract":"docpresser.pack/1","about":"a","vectors":[{"name":"v"}]}`, "names contract"},
+		"unknown member":             {head + `"vectors":[{"name":"v","x":1}]}`, "unknown field"},
+		"empty file":                 {``, "EOF"},
+		"supplementary as normative": {`{"contract":"docpresser.comparator/1","supplementary":2,"about":"a","vectors":[{"name":"v"}]}`, "supplementary version 2, expected 0"},
 	} {
-		_, err := Parse[vec](contracts.ComparatorV1, []byte(tc.doc))
+		_, err := Parse[vec](contracts.ComparatorV1, []byte(tc.doc), 0)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want %q", name, err, tc.want)
 		}
@@ -118,7 +120,7 @@ func TestFormatRoundTrips(t *testing.T) {
 	if string(data) != want {
 		t.Fatalf("Format:\n%s\nwant:\n%s", data, want)
 	}
-	back, err := Parse[vec](contracts.ComparatorV1, data)
+	back, err := Parse[vec](contracts.ComparatorV1, data, 0)
 	if err != nil || len(back.Vectors) != 2 || back.About != f.About {
 		t.Fatalf("round trip: %+v, %v", back, err)
 	}
@@ -138,5 +140,54 @@ func TestBody(t *testing.T) {
 		if _, err := Body(tc.nd, tc.hx, tc.n); err == nil {
 			t.Errorf("Body(%q, %q, %d) accepted", tc.nd, tc.hx, tc.n)
 		}
+	}
+}
+
+func TestParseSupplementaryVersion(t *testing.T) {
+	doc := []byte(`{"contract":"docpresser.comparator/1","supplementary":2,"about":"a","vectors":[{"name":"v"}]}`)
+	if _, err := Parse[vec](contracts.ComparatorV1, doc, 2); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []int{0, 1, 3} {
+		if _, err := Parse[vec](contracts.ComparatorV1, doc, v); err == nil {
+			t.Errorf("version %d accepted a version 2 file", v)
+		}
+	}
+	f := &File[vec]{Contract: "docpresser.comparator/1", Supplementary: 2, About: "a", Vectors: []vec{{Name: "v"}}}
+	data, err := Format(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back, err := Parse[vec](contracts.ComparatorV1, data, 2); err != nil || back.Supplementary != 2 {
+		t.Fatalf("round trip: %+v, %v", back, err)
+	}
+}
+
+func TestCheckBound(t *testing.T) {
+	reg, err := contracts.Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmp, err := reg.Lookup(contracts.ComparatorV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := semantics.Normative(contracts.ComparatorV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBound(cmp, data); err != nil {
+		t.Fatalf("bound vectors refused: %v", err)
+	}
+	edited := append(append([]byte(nil), data...), ' ')
+	if err := checkBound(cmp, edited); err == nil || !strings.Contains(err.Error(), "contract binds") {
+		t.Fatalf("edited vectors: %v", err)
+	}
+	obs, err := reg.Lookup(contracts.ObservationV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBound(obs, data); err == nil || !strings.Contains(err.Error(), "binds no semantic vectors") {
+		t.Fatalf("contract without vectors: %v", err)
 	}
 }

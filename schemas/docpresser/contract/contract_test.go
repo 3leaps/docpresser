@@ -395,3 +395,41 @@ func TestCommittedV0FixturesAreLegacy(t *testing.T) {
 		t.Fatalf("checked %d v0 fixtures, want the committed set", checked)
 	}
 }
+
+func TestManifestBindsNormativeVectors(t *testing.T) {
+	vec := hexSum([]byte("vectors"))
+	assets := []Asset{{Name: "z.json", Data: []byte("Z")}, {Name: "a.json", Data: []byte("A")}}
+	got, err := ManifestWithVectors(sampleID, assets, vec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "docpresser-contract-manifest/1\n" +
+		"component sample/1\n" +
+		hexSum([]byte("A")) + "  a.json\n" +
+		vec + "  " + VectorsName + "\n" +
+		hexSum([]byte("Z")) + "  z.json\n"
+	if string(got) != want {
+		t.Fatalf("manifest\n%q\nwant\n%q", got, want)
+	}
+	behavior, err := ManifestWithVectors(ID{Component: "comparator", Revision: 1}, nil, vec)
+	if err != nil || string(behavior) != "docpresser-contract-manifest/1\ncomponent comparator/1\n"+vec+"  "+VectorsName+"\n" {
+		t.Fatalf("behavior-only manifest with vectors %q, %v", behavior, err)
+	}
+	plain, _ := Digest(sampleID, assets)
+	with, _ := DigestWithVectors(sampleID, assets, vec)
+	other, _ := DigestWithVectors(sampleID, assets, hexSum([]byte("other vectors")))
+	if plain == with || with == other {
+		t.Fatal("the vectors line does not change the digest")
+	}
+	if same, _ := DigestWithVectors(sampleID, assets, ""); same != plain {
+		t.Fatal("no vectors must give the asset-only digest")
+	}
+	for _, bad := range []string{"x", strings.ToUpper(vec), vec[:63], vec + "0"} {
+		if _, err := ManifestWithVectors(sampleID, assets, bad); err == nil {
+			t.Errorf("vectors digest %q accepted", bad)
+		}
+	}
+	if _, err := ManifestWithVectors(sampleID, []Asset{{Name: VectorsName, Data: []byte("x")}}, vec); err == nil {
+		t.Error("an asset named like the vectors line was accepted")
+	}
+}

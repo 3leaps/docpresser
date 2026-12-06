@@ -37,16 +37,22 @@ type Entry struct {
 	// Reads lists the contracts an artifact of this contract may bind as
 	// inputs. Anything else is incompatible.
 	Reads []ID
+	// VectorsSHA256 is the digest of the contract's normative semantic vector
+	// file, for a contract whose behavior is encoded in Go. It is bound into
+	// the contract digest as a manifest line under VectorsName; the vectors
+	// themselves are not built in.
+	VectorsSHA256 string
 }
 
 // Contract is a resolved, supported contract revision. Its identity and
 // assets cannot be changed after registry construction.
 type Contract struct {
-	id         ID
-	sha256     string
-	assets     []Asset
-	reads      map[ID]bool
-	validators map[string]*jsonschema.Schema
+	id            ID
+	sha256        string
+	vectorsSHA256 string
+	assets        []Asset
+	reads         map[ID]bool
+	validators    map[string]*jsonschema.Schema
 }
 
 // ID returns the contract id.
@@ -54,6 +60,10 @@ func (c *Contract) ID() ID { return c.id }
 
 // SHA256 returns the contract digest.
 func (c *Contract) SHA256() string { return c.sha256 }
+
+// VectorsSHA256 returns the digest of the contract's normative semantic
+// vectors bound into its digest, or "" if it binds none.
+func (c *Contract) VectorsSHA256() string { return c.vectorsSHA256 }
 
 // Ref returns the identity an artifact written under this contract records.
 func (c *Contract) Ref() Ref { return Ref{ID: c.id.String(), SHA256: c.sha256} }
@@ -129,14 +139,14 @@ func build(e Entry) (*Contract, error) {
 	if err != nil {
 		return nil, err
 	}
-	digest, err := Digest(e.ID, assets)
+	digest, err := DigestWithVectors(e.ID, assets, e.VectorsSHA256)
 	if err != nil {
 		return nil, err
 	}
 	if digest != e.SHA256 {
 		return nil, refuse(CodeDigestMismatch, "contract %s assets digest to %s, registry pins %s", e.ID, digest, e.SHA256)
 	}
-	c := &Contract{id: e.ID, sha256: digest, assets: assets, reads: map[ID]bool{}, validators: map[string]*jsonschema.Schema{}}
+	c := &Contract{id: e.ID, sha256: digest, vectorsSHA256: e.VectorsSHA256, assets: assets, reads: map[ID]bool{}, validators: map[string]*jsonschema.Schema{}}
 	for _, in := range e.Reads {
 		c.reads[in] = true
 	}

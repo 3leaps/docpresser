@@ -33,33 +33,35 @@ func TestPackV1SemanticVectorsOracleReader(t *testing.T) {
 		t.Skip("pack/1 vectors are recorded by the pack reader")
 	}
 	packC := lookup(t, contracts.PackV1)
-	file := semvec.Load[struct {
+	for _, set := range semvec.LoadSets[struct {
 		Name     string          `json:"name"`
 		NDJSON   string          `json:"ndjson"`
 		BytesHex string          `json:"bytes_hex,omitempty"`
 		Fill     int             `json:"fill,omitempty"`
 		Want     json.RawMessage `json:"want"`
-	}](t, contracts.PackV1)
-	for _, v := range file.Vectors {
-		var got struct {
-			Cases   any  `json:"cases,omitempty"`
-			Refused bool `json:"refused,omitempty"`
-		}
-		body, err := semvec.Body(v.NDJSON, v.BytesHex, v.Fill)
-		if err != nil {
-			t.Fatalf("%s: %v", v.Name, err)
-		}
-		if cases, err := parseCases(packC, body); err != nil {
-			got.Refused = true
-		} else {
-			got.Cases = cases
-		}
-		ok, gotJSON, err := semvec.Equal(got, v.Want, v.Fill)
-		if err != nil {
-			t.Fatalf("%s: %v", v.Name, err)
-		}
-		if !ok {
-			t.Errorf("%s:\n got  %s\n want %s", v.Name, gotJSON, v.Want)
+	}](t, contracts.PackV1) {
+		file := set.File
+		for _, v := range file.Vectors {
+			var got struct {
+				Cases   any  `json:"cases,omitempty"`
+				Refused bool `json:"refused,omitempty"`
+			}
+			body, err := semvec.Body(v.NDJSON, v.BytesHex, v.Fill)
+			if err != nil {
+				t.Fatalf("%s: %v", v.Name, err)
+			}
+			if cases, err := parseCases(packC, body); err != nil {
+				got.Refused = true
+			} else {
+				got.Cases = cases
+			}
+			ok, gotJSON, err := semvec.Equal(got, v.Want, v.Fill)
+			if err != nil {
+				t.Fatalf("%s: %v", v.Name, err)
+			}
+			if !ok {
+				t.Errorf("%s:\n got  %s\n want %s", v.Name, gotJSON, v.Want)
+			}
 		}
 	}
 }
@@ -155,72 +157,74 @@ func countFindings(fs []comparatorFinding) []findingCount {
 func TestComparatorV1SemanticVectors(t *testing.T) {
 	packC := lookup(t, contracts.PackV1)
 	obsC := lookup(t, contracts.ObservationV1)
-	file := semvec.Load[comparatorVector](t, contracts.ComparatorV1)
 	seen := map[string]bool{}
-	for i := range file.Vectors {
-		v := &file.Vectors[i]
-		if v.Name == "" || seen[v.Name] {
-			t.Fatalf("vector %d: name %q is empty or repeated", i, v.Name)
-		}
-		seen[v.Name] = true
-
-		// Inputs are read under their contracts, as Verify reads them.
-		cases := make([]model.PackCase, len(v.Cases))
-		for j, raw := range v.Cases {
-			if err := packC.Decode("case.schema.json", raw, &cases[j]); err != nil {
-				t.Fatalf("%s: case %d: %v", v.Name, j, err)
+	for _, set := range semvec.LoadSets[comparatorVector](t, contracts.ComparatorV1) {
+		file := set.File
+		for i := range file.Vectors {
+			v := &file.Vectors[i]
+			if v.Name == "" || seen[v.Name] {
+				t.Fatalf("vector %d: name %q is empty or repeated", i, v.Name)
 			}
-		}
-		observations := make([]model.Observation, len(v.Observations))
-		for j, raw := range v.Observations {
-			if err := obsC.Decode("observation.schema.json", raw, &observations[j]); err != nil {
-				t.Fatalf("%s: observation %d: %v", v.Name, j, err)
+			seen[v.Name] = true
+
+			// Inputs are read under their contracts, as Verify reads them.
+			cases := make([]model.PackCase, len(v.Cases))
+			for j, raw := range v.Cases {
+				if err := packC.Decode("case.schema.json", raw, &cases[j]); err != nil {
+					t.Fatalf("%s: case %d: %v", v.Name, j, err)
+				}
 			}
-		}
-		subjects, observations, err := replicate(v.Subjects, observations, v.Copies)
-		if err != nil {
-			t.Fatalf("%s: %v", v.Name, err)
-		}
-		var manifest model.RunManifest
-		for _, s := range subjects {
-			manifest.Subjects = append(manifest.Subjects, model.SubjectMetadata{Name: s.Name, Role: s.Role})
-		}
-
-		report, addFinding := newReport(contract.Ref{}, model.Verifier{})
-		evaluateObservations(cases, manifest, observations, report, addFinding)
-		got := comparatorOutcome{
-			Verdict:             report.Verdict,
-			Correctness:         report.Correctness,
-			Containment:         report.Containment,
-			MigrationDivergence: report.MigrationDivergence,
-			Findings:            make([]comparatorFinding, 0, len(report.Findings)),
-		}
-		for _, f := range report.Findings {
-			got.Findings = append(got.Findings, comparatorFinding{Axis: f.Axis, CaseID: f.CaseID, Subject: f.Subject, Code: f.Code})
-		}
-		if v.Summary {
-			got.FindingCounts = countFindings(got.Findings)
-			got.Findings = []comparatorFinding{}
-		}
-
-		if semvec.Bootstrapping() {
-			raw, err := semvec.Outcome(got, 0)
+			observations := make([]model.Observation, len(v.Observations))
+			for j, raw := range v.Observations {
+				if err := obsC.Decode("observation.schema.json", raw, &observations[j]); err != nil {
+					t.Fatalf("%s: observation %d: %v", v.Name, j, err)
+				}
+			}
+			subjects, observations, err := replicate(v.Subjects, observations, v.Copies)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("%s: %v", v.Name, err)
 			}
-			v.Want = raw
-			continue
+			var manifest model.RunManifest
+			for _, s := range subjects {
+				manifest.Subjects = append(manifest.Subjects, model.SubjectMetadata{Name: s.Name, Role: s.Role})
+			}
+
+			report, addFinding := newReport(contract.Ref{}, model.Verifier{})
+			evaluateObservations(cases, manifest, observations, report, addFinding)
+			got := comparatorOutcome{
+				Verdict:             report.Verdict,
+				Correctness:         report.Correctness,
+				Containment:         report.Containment,
+				MigrationDivergence: report.MigrationDivergence,
+				Findings:            make([]comparatorFinding, 0, len(report.Findings)),
+			}
+			for _, f := range report.Findings {
+				got.Findings = append(got.Findings, comparatorFinding{Axis: f.Axis, CaseID: f.CaseID, Subject: f.Subject, Code: f.Code})
+			}
+			if v.Summary {
+				got.FindingCounts = countFindings(got.Findings)
+				got.Findings = []comparatorFinding{}
+			}
+
+			if semvec.Bootstrapping() {
+				raw, err := semvec.Outcome(got, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				v.Want = raw
+				continue
+			}
+			ok, gotJSON, err := semvec.Equal(got, v.Want, 0)
+			if err != nil {
+				t.Fatalf("%s: %v", v.Name, err)
+			}
+			if !ok {
+				t.Errorf("%s:\n got  %s\n want %s", v.Name, gotJSON, v.Want)
+			}
 		}
-		ok, gotJSON, err := semvec.Equal(got, v.Want, 0)
-		if err != nil {
-			t.Fatalf("%s: %v", v.Name, err)
+		if semvec.Bootstrapping() {
+			semvec.Write(t, set)
 		}
-		if !ok {
-			t.Errorf("%s:\n got  %s\n want %s", v.Name, gotJSON, v.Want)
-		}
-	}
-	if semvec.Bootstrapping() {
-		semvec.Write(t, contracts.ComparatorV1, file)
 	}
 }
 

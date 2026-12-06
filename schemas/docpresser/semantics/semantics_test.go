@@ -13,48 +13,53 @@ var (
 	comparatorV1 = contract.ID{Component: "comparator", Revision: 1}
 )
 
-func TestVectorsMatchTheirPins(t *testing.T) {
-	for _, id := range Pinned() {
-		if _, err := Vectors(id); err != nil {
-			t.Error(err)
+func swap(t *testing.T, fsys fstest.MapFS, pins map[contract.ID]Supplement) {
+	t.Helper()
+	savedFiles, savedPins := files, supplements
+	t.Cleanup(func() { files, supplements = savedFiles, savedPins })
+	files, supplements = fsys, pins
+}
+
+func TestNormativeReadsTheEmbeddedFile(t *testing.T) {
+	for _, id := range []contract.ID{packV1, comparatorV1} {
+		data, err := Normative(id)
+		if err != nil || len(data) == 0 {
+			t.Fatalf("%s: %d bytes, %v", id, len(data), err)
 		}
+	}
+	swap(t, fstest.MapFS{}, nil)
+	if _, err := Normative(packV1); err == nil || !strings.Contains(err.Error(), "file does not exist") {
+		t.Fatalf("missing normative vectors: %v", err)
 	}
 }
 
-func TestVectorFilesArePinned(t *testing.T) {
-	pinned := map[string]bool{}
-	for _, id := range Pinned() {
-		pinned[Name(id)] = true
+func TestSupplementaryIsPinnedAndVersioned(t *testing.T) {
+	body := []byte("{}\n")
+	sum := "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+	swap(t, fstest.MapFS{"pack-1.supplementary.json": {Data: body}}, map[contract.ID]Supplement{packV1: {Version: 3, SHA256: sum}})
+	data, version, ok, err := Supplementary(packV1)
+	if err != nil || !ok || version != 3 || string(data) != string(body) {
+		t.Fatalf("pinned supplement: %q %d %v %v", data, version, ok, err)
+	}
+	if _, _, ok, err := Supplementary(comparatorV1); ok || err != nil {
+		t.Fatalf("unpinned supplement: %v %v", ok, err)
+	}
+	swap(t, fstest.MapFS{"pack-1.supplementary.json": {Data: []byte("{ }\n")}}, map[contract.ID]Supplement{packV1: {Version: 3, SHA256: sum}})
+	if _, _, ok, err := Supplementary(packV1); !ok || err == nil || !strings.Contains(err.Error(), "pinned") {
+		t.Fatalf("edited supplement: %v %v", ok, err)
+	}
+	swap(t, fstest.MapFS{}, map[contract.ID]Supplement{packV1: {Version: 3, SHA256: sum}})
+	if _, _, ok, err := Supplementary(packV1); !ok || err == nil || !strings.Contains(err.Error(), "file does not exist") {
+		t.Fatalf("missing supplement: %v %v", ok, err)
+	}
+}
+
+func TestFileNames(t *testing.T) {
+	if NormativeName(comparatorV1) != "comparator-1.json" || SupplementaryName(comparatorV1) != "comparator-1.supplementary.json" {
+		t.Fatal(NormativeName(comparatorV1), SupplementaryName(comparatorV1))
 	}
 	names, err := Files()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(names) == 0 {
-		t.Fatal("no semantic vector files embedded")
-	}
-	for _, name := range names {
-		if !pinned[name] {
-			t.Errorf("%s has no pinned contract revision", name)
-		}
-	}
-}
-
-func TestVectorsRefuseUnpinnedAndEdited(t *testing.T) {
-	if _, err := Vectors(contract.ID{Component: "observation", Revision: 1}); err == nil || !strings.Contains(err.Error(), "no semantic vectors") {
-		t.Fatalf("observation/1 vectors: %v", err)
-	}
-	saved := files
-	t.Cleanup(func() { files = saved })
-	files = fstest.MapFS{"pack-1.json": {Data: []byte("{}\n")}}
-	if _, err := Vectors(packV1); err == nil || !strings.Contains(err.Error(), "pinned") {
-		t.Fatalf("edited pack/1 vectors: %v", err)
-	}
-	if _, err := Vectors(comparatorV1); err == nil || !strings.Contains(err.Error(), "file does not exist") {
-		t.Fatalf("missing comparator/1 vectors: %v", err)
-	}
-	files = fstest.MapFS{"pack-1.json": {Data: []byte("{}\n")}, "pack-2.json": {Data: []byte("{}\n")}}
-	if names, err := Files(); err != nil || len(names) != 2 {
-		t.Fatalf("Files: %v, %v", names, err)
+	if err != nil || len(names) == 0 {
+		t.Fatalf("Files: %v %v", names, err)
 	}
 }

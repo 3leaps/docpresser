@@ -1,13 +1,15 @@
 // Package semantics holds the semantic vectors of the contract revisions whose
 // behavior is encoded in Go rather than in schema assets: case reading for
-// pack, the comparison rules for comparator. Each such revision has one vector
-// file, <component>-<revision>.json, whose digest is pinned here. A change
-// that alters a vector needs a new revision. Like the contract digests, a
-// working revision's vectors change until the release that first ships it,
-// and never after. Unlike schema assets, the vectors are not part of the
-// contract digest: an artifact records the revision only, so a vector change
-// under an unchanged revision is not visible to readers. That rule is held by
-// review of the pin, not enforced mechanically.
+// pack, the comparison rules for comparator.
+//
+// Each such revision has one normative vector file, <component>-<revision>.json.
+// Its digest is bound into the contract digest by the registry (Entry
+// VectorsSHA256), so the normative vectors are frozen with the revision: a
+// change to them is a change to the contract digest. A revision may also
+// have a supplementary regression set,
+// <component>-<revision>.supplementary.json, versioned independently and
+// pinned here; it can grow after the revision ships without changing the
+// contract digest.
 //
 // Only tests import this package, so the vectors are not built into
 // docpresser.
@@ -19,7 +21,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
-	"sort"
 
 	"github.com/3leaps/docpresser/schemas/docpresser/contract"
 )
@@ -30,29 +31,28 @@ var embedded embed.FS
 // files is replaced only by tests.
 var files fs.FS = embedded
 
-var pins = map[contract.ID]string{
-	{Component: "pack", Revision: 1}:       "27e977dbaf4ed0195cec20dffb6062f018b9e6006b93378832f4c6ee47fe79d1",
-	{Component: "comparator", Revision: 1}: "f5ee50ae62f7dab68fd17262ed740de25b519c23190e1577fc5c762bc454828c",
-}
-
 // Components are the components whose revisions carry Go behavior. The
 // implementation has one behavior per component, so the registry may hold
 // only one revision of each.
 var Components = []string{"pack", "comparator"}
 
-// Pinned returns the contract revisions that have vectors, in id order.
-func Pinned() []contract.ID {
-	ids := make([]contract.ID, 0, len(pins))
-	for id := range pins {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i].String() < ids[j].String() })
-	return ids
+// Supplement pins one version of a revision's supplementary vector set.
+type Supplement struct {
+	Version int
+	SHA256  string
 }
 
-// Name returns the file name of a revision's vectors.
-func Name(id contract.ID) string {
+// supplements pins the supplementary sets; a revision without one is absent.
+var supplements = map[contract.ID]Supplement{}
+
+// NormativeName returns the file name of a revision's normative vectors.
+func NormativeName(id contract.ID) string {
 	return fmt.Sprintf("%s-%d.json", id.Component, id.Revision)
+}
+
+// SupplementaryName returns the file name of a revision's supplementary set.
+func SupplementaryName(id contract.ID) string {
+	return fmt.Sprintf("%s-%d.supplementary.json", id.Component, id.Revision)
 }
 
 // Files lists the embedded vector files.
@@ -68,21 +68,46 @@ func Files() ([]string, error) {
 	return names, nil
 }
 
-// Vectors returns the vector file of a contract revision that carries Go
-// behavior. It fails if the revision has no vectors or the embedded file no
-// longer matches its pinned digest.
-func Vectors(id contract.ID) ([]byte, error) {
-	pin, ok := pins[id]
-	if !ok {
-		return nil, fmt.Errorf("contract %s has no semantic vectors", id)
-	}
-	data, err := fs.ReadFile(files, Name(id))
+// Normative returns a revision's normative vector file. Its digest is checked
+// against the registry by the caller, which owns the binding.
+func Normative(id contract.ID) ([]byte, error) {
+	data, err := fs.ReadFile(files, NormativeName(id))
 	if err != nil {
-		return nil, fmt.Errorf("contract %s semantic vectors: %w", id, err)
-	}
-	sum := sha256.Sum256(data)
-	if got := hex.EncodeToString(sum[:]); got != pin {
-		return nil, fmt.Errorf("contract %s semantic vectors %s: sha256 %s, pinned %s", id, Name(id), got, pin)
+		return nil, fmt.Errorf("contract %s normative vectors: %w", id, err)
 	}
 	return data, nil
+}
+
+// Supplementary returns a revision's supplementary vector file and its pinned
+// version, or ok false if the revision has none pinned. It fails if a pinned
+// file is missing or no longer matches its pin.
+func Supplementary(id contract.ID) (data []byte, version int, ok bool, err error) {
+	pin, ok := supplements[id]
+	if !ok {
+		return nil, 0, false, nil
+	}
+	data, err = fs.ReadFile(files, SupplementaryName(id))
+	if err != nil {
+		return nil, 0, true, fmt.Errorf("contract %s supplementary vectors: %w", id, err)
+	}
+	sum := sha256.Sum256(data)
+	if got := hex.EncodeToString(sum[:]); got != pin.SHA256 {
+		return nil, 0, true, fmt.Errorf("contract %s supplementary vectors %s: sha256 %s, pinned %s (version %d)", id, SupplementaryName(id), got, pin.SHA256, pin.Version)
+	}
+	return data, pin.Version, true, nil
+}
+
+// SupplementPinned reports the pinned supplementary set of a revision.
+func SupplementPinned(id contract.ID) (Supplement, bool) {
+	s, ok := supplements[id]
+	return s, ok
+}
+
+// SupplementedRevisions lists the revisions with a pinned supplementary set.
+func SupplementedRevisions() []contract.ID {
+	ids := make([]contract.ID, 0, len(supplements))
+	for id := range supplements {
+		ids = append(ids, id)
+	}
+	return ids
 }
