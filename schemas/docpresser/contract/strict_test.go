@@ -3,6 +3,7 @@ package contract
 import (
 	"encoding/json"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -202,6 +203,33 @@ func TestDecodeRefusesUnsafeTargets(t *testing.T) {
 		"json numbers": &struct {
 			Tags map[string]json.Number `json:"tags"`
 		}{},
+		"untagged field": &struct{ Name string }{},
+		"uppercase tag": &struct {
+			Name string `json:"Name"`
+		}{},
+		// encoding/json discards a tag name containing a combining mark and
+		// routes the member by folded lookup to another field.
+		"overwrite route": &struct {
+			Name   string `json:"name"`
+			First  string `json:"\u03b9"`
+			Second string `json:"\u0345"`
+		}{},
+		"null route": &struct {
+			First  int  `json:"\u03b9"`
+			Second *int `json:"\u0345"`
+		}{},
+		"underflow route": &struct {
+			First  float64 `json:"\u03b9"`
+			Second int     `json:"\u0345"`
+		}{},
+		"nested alias route": &struct {
+			First  decodeItem        `json:"\u03b9"`
+			Second map[string]string `json:"\u0345"`
+		}{},
+		"mismatch route": &struct {
+			First  bool   `json:"\u03b9"`
+			Second string `json:"\u0345"`
+		}{},
 	}
 	for name, v := range targets {
 		err := c.Decode("root.schema.json", doc, v)
@@ -377,5 +405,35 @@ func TestNullOnlyForNullableTargets(t *testing.T) {
 		if (err == nil) != ok {
 			t.Errorf("%s: got %v, want ok=%v", doc, err, ok)
 		}
+	}
+}
+
+// A tag name encoding/json considers invalid is discarded, and the member is
+// routed to another field by case-folded lookup.
+func TestInvalidTagNamesCannotRouteMembers(t *testing.T) {
+	type route struct {
+		Name   string `json:"name"`
+		First  string `json:"ι"`
+		Second string `json:"ͅ"`
+	}
+	doc := []byte(`{"name":"n","ι":"a","ͅ":"b"}`)
+	// Control: Go 1.26 (the module baseline) routes "ͅ" to First; later
+	// encoding/json releases may not. The refusal below holds either way.
+	var plain route
+	if err := json.Unmarshal(doc, &plain); err != nil {
+		t.Fatal(err)
+	}
+	if plain.First == "b" && plain.Second == "" {
+		t.Logf("%s routes the member to First", runtime.Version())
+	} else if strings.HasPrefix(runtime.Version(), "go1.26.") {
+		t.Fatalf("control: %s no longer routes this member (%+v); revisit the tag-name rule", runtime.Version(), plain)
+	}
+	if err := exactMembers(mustGeneric(t, string(doc)), reflect.TypeOf(route{}), ""); err != nil {
+		t.Fatalf("control: the exact-name walk alone sees distinct fields: %v", err)
+	}
+	var got route
+	err := decodeContract(t).Decode("root.schema.json", doc, &got)
+	if err == nil || !strings.Contains(err.Error(), "explicit json tag") {
+		t.Fatalf("got %v (%+v)", err, got)
 	}
 }

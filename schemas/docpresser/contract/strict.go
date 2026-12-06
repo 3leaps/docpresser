@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -238,14 +239,19 @@ func (c *Contract) Decode(root string, doc []byte, v any) error {
 }
 
 var (
-	jsonNumberType      = reflect.TypeOf(json.Number(""))
+	jsonNumberType = reflect.TypeOf(json.Number(""))
+	// memberName is the only form of field name a contract target may use.
+	// encoding/json accepts every such tag and never folds two distinct ones
+	// together, so its field lookup and exactMembers agree.
+	memberName          = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	jsonUnmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
 	textUnmarshalerType = reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
 	targetChecks        sync.Map // reflect.Type -> error (nil when safe)
 )
 
 // checkTarget reports whether t is a contract-safe decode target: built only
-// from booleans, numbers, strings, structs without embedded fields, slices,
+// from booleans, numbers, strings, structs without embedded fields whose
+// decoded fields all carry an explicit lowercase json tag name, slices,
 // maps keyed by plain strings, and pointers to non-pointers, with no type
 // that decodes itself. For these types encoding/json's only freedom is
 // case-insensitive member matching, which exactMembers removes.
@@ -308,6 +314,9 @@ func checkType(t reflect.Type, seen map[reflect.Type]bool) error {
 			name, ok := fieldName(f)
 			if !ok {
 				continue
+			}
+			if !memberName.MatchString(name) {
+				return fmt.Errorf("%s field %s has member name %q; contract fields need an explicit json tag matching %s", t, f.Name, name, memberName)
 			}
 			if _, opts, _ := strings.Cut(f.Tag.Get("json"), ","); hasOption(opts, "string") {
 				return fmt.Errorf("%s field %s re-parses its value from a string", t, f.Name)
