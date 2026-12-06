@@ -135,6 +135,10 @@ func (r *Recorder) Complete(state string) (*model.RunManifest, error) {
 		return nil, fmt.Errorf("close observations.ndjson: %w", err)
 	}
 
+	coordinator, err := buildinfo.CoordinatorSHA256()
+	if err != nil {
+		return nil, err
+	}
 	manifest := model.RunManifest{
 		Contract:          r.manifestC.Ref(),
 		DocpresserVersion: buildinfo.Version(),
@@ -155,7 +159,7 @@ func (r *Recorder) Complete(state string) (*model.RunManifest, error) {
 			GOARCH:            runtime.GOARCH,
 			GoVersion:         runtime.Version(),
 			NumCPU:            runtime.NumCPU(),
-			CoordinatorSHA256: buildinfo.CoordinatorSHA256(),
+			CoordinatorSHA256: coordinator,
 		},
 		Subjects: r.subjects,
 	}

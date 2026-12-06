@@ -104,6 +104,10 @@ func Verify(ctx context.Context, runDir, packDir string) (*model.VerificationRep
 		return nil, err
 	}
 	ic := inputContracts{reg: reg, reportC: reportC}
+	coordinator, err := buildinfo.CoordinatorSHA256()
+	if err != nil {
+		return nil, err
+	}
 
 	report := &model.VerificationReport{
 		Contract: reportC.Ref(),
@@ -111,7 +115,7 @@ func Verify(ctx context.Context, runDir, packDir string) (*model.VerificationRep
 		Profile:  "unknown",
 		Verifier: model.Verifier{
 			DocpresserVersion: buildinfo.Version(),
-			CoordinatorSHA256: buildinfo.CoordinatorSHA256(),
+			CoordinatorSHA256: coordinator,
 		},
 		Verdict: "pass",
 		Correctness: model.CorrectnessSummary{

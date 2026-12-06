@@ -4,7 +4,10 @@ package buildinfo
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"io"
 	"os"
+	"runtime"
 	"runtime/debug"
 	"sync"
 )
@@ -59,16 +62,58 @@ func OverrideReadBuildInfo(read func() (*debug.BuildInfo, bool)) (restore func()
 	}
 }
 
-// CoordinatorSHA256 returns the SHA-256 of the running executable. If the
-// executable cannot be read it returns the digest of a fixed marker string.
-func CoordinatorSHA256() string {
-	exe, err := os.Executable()
-	if err == nil {
-		if data, readErr := os.ReadFile(exe); readErr == nil {
-			sum := sha256.Sum256(data)
-			return hex.EncodeToString(sum[:])
-		}
+// The running executable's path and file identity, captured when the process
+// starts so a later replacement of the file at that path is detected.
+var (
+	startExePath     string
+	startExeIdentity os.FileInfo
+	startExeErr      error
+)
+
+func init() {
+	startExePath, startExeErr = os.Executable()
+	if startExeErr == nil {
+		startExeIdentity, startExeErr = os.Stat(startExePath)
 	}
-	sum := sha256.Sum256([]byte("docpresser coordinator executable unreadable"))
-	return hex.EncodeToString(sum[:])
+}
+
+var coordinatorOnce = sync.OnceValues(func() (string, error) {
+	if startExeErr != nil {
+		return "", fmt.Errorf("coordinator executable: %w", startExeErr)
+	}
+	path := startExePath
+	if runtime.GOOS == "linux" {
+		// Always the executing image, even if the path was replaced.
+		path = "/proc/self/exe"
+	}
+	return executableDigest(path, startExeIdentity)
+})
+
+// CoordinatorSHA256 returns the SHA-256 of the running executable. It fails
+// if the executable cannot be read or the file at its path is no longer the
+// one the process started from.
+func CoordinatorSHA256() (string, error) {
+	return coordinatorOnce()
+}
+
+// executableDigest hashes the file at path through one open handle, after
+// requiring that handle to be the file identified by want.
+func executableDigest(path string, want os.FileInfo) (string, error) {
+	f, err := os.Open(path) // #nosec G304 -- the process's own executable
+	if err != nil {
+		return "", fmt.Errorf("coordinator executable: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	got, err := f.Stat()
+	if err != nil {
+		return "", fmt.Errorf("coordinator executable: %w", err)
+	}
+	if !got.Mode().IsRegular() || !os.SameFile(got, want) {
+		return "", fmt.Errorf("coordinator executable %s is not the file the process started from", path)
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", fmt.Errorf("coordinator executable: %w", err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
