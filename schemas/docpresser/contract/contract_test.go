@@ -181,6 +181,8 @@ func TestRegistryRefusesSchemasOutsideTheContract(t *testing.T) {
 		"draft7":     "$schema must be",
 		"stray":      "unused.schema.json is not reached",
 		"unknown":    "keyword /x-extra is not allowed",
+		// format is an annotation by default; contracts assert with pattern.
+		"format": "keyword /properties/at/format is not allowed",
 		// A $ref may only target a location checked as a schema, including
 		// references the compiler resolves and then discards.
 		"refdefault":   "does not target a location checked as a schema",

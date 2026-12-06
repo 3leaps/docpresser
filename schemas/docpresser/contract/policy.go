@@ -15,7 +15,9 @@ const DraftURL = "https://json-schema.org/draft/2020-12/schema"
 // below, $id only as each file's root identity, and $ref only to a location
 // in the same contract that this check validated as a schema. Dynamic and
 // recursive references, anchors, vocabularies, content keywords (compiled
-// but not asserted) and unknown keywords are refused. Keyword semantics decide where a subschema can appear, so data
+// but not asserted), format (an annotation unless a validator opts in) and
+// unknown keywords are refused; a string shape that must hold is written as a
+// pattern. Keyword semantics decide where a subschema can appear, so data
 // inside const, enum, default and examples is never read as a schema.
 var (
 	schemaMapKeywords = map[string]bool{
@@ -35,7 +37,7 @@ var (
 		"exclusiveMinimum": true, "maxLength": true, "minLength": true, "pattern": true,
 		"maxItems": true, "minItems": true, "uniqueItems": true, "maxContains": true,
 		"minContains": true, "maxProperties": true, "minProperties": true, "required": true,
-		"dependentRequired": true, "format": true, "title": true, "description": true,
+		"dependentRequired": true, "title": true, "description": true,
 		"default": true, "deprecated": true, "readOnly": true, "writeOnly": true,
 		"examples": true,
 	}
