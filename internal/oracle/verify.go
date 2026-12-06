@@ -109,38 +109,10 @@ func Verify(ctx context.Context, runDir, packDir string) (*model.VerificationRep
 		return nil, err
 	}
 
-	report := &model.VerificationReport{
-		Contract: reportC.Ref(),
-		RunID:    "unknown",
-		Profile:  "unknown",
-		Verifier: model.Verifier{
-			DocpresserVersion: buildinfo.Version(),
-			CoordinatorSHA256: coordinator,
-		},
-		Verdict: "pass",
-		Correctness: model.CorrectnessSummary{
-			Verdict: "pass",
-		},
-		Containment: model.ContainmentSummary{
-			Verdict: "not_applicable",
-		},
-		MigrationDivergence: model.MigrationSummary{
-			ByCategory: make(map[string]int),
-			Findings:   make([]model.MigrationFinding, 0),
-		},
-		Telemetry: make([]model.SubjectTelemetry, 0),
-		Findings:  make([]model.Finding, 0),
-	}
-
-	addFinding := func(axis, caseID, subject, code, msg string) {
-		report.Findings = append(report.Findings, model.Finding{
-			Axis:    axis,
-			CaseID:  caseID,
-			Subject: subject,
-			Code:    code,
-			Message: msg,
-		})
-	}
+	report, addFinding := newReport(reportC.Ref(), model.Verifier{
+		DocpresserVersion: buildinfo.Version(),
+		CoordinatorSHA256: coordinator,
+	})
 
 	packMeta, cases, packOK := verifyPackRoot(ic, packRoot, report, addFinding)
 	if packMeta.Tier != "" {
@@ -167,6 +139,40 @@ func Verify(ctx context.Context, runDir, packDir string) (*model.VerificationRep
 
 	evaluateObservations(cases, manifest, observations, report, addFinding)
 	return finalizeReport(report)
+}
+
+// newReport returns an empty report under the given contract and a function
+// that appends a finding to it.
+func newReport(ref contract.Ref, verifier model.Verifier) (*model.VerificationReport, func(axis, caseID, subject, code, msg string)) {
+	report := &model.VerificationReport{
+		Contract: ref,
+		RunID:    "unknown",
+		Profile:  "unknown",
+		Verifier: verifier,
+		Verdict:  "pass",
+		Correctness: model.CorrectnessSummary{
+			Verdict: "pass",
+		},
+		Containment: model.ContainmentSummary{
+			Verdict: "not_applicable",
+		},
+		MigrationDivergence: model.MigrationSummary{
+			ByCategory: make(map[string]int),
+			Findings:   make([]model.MigrationFinding, 0),
+		},
+		Telemetry: make([]model.SubjectTelemetry, 0),
+		Findings:  make([]model.Finding, 0),
+	}
+	addFinding := func(axis, caseID, subject, code, msg string) {
+		report.Findings = append(report.Findings, model.Finding{
+			Axis:    axis,
+			CaseID:  caseID,
+			Subject: subject,
+			Code:    code,
+			Message: msg,
+		})
+	}
+	return report, addFinding
 }
 
 func verifyPackRoot(
