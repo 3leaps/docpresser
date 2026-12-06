@@ -23,7 +23,7 @@ binary and configuration name `docpresser`, and environment prefix
 
 The pinned Go module and tool baseline is:
 
-- Go `1.26.10` (`CGO_ENABLED=0`);
+- Go `1.26.11` (`CGO_ENABLED=0`);
 - `github.com/fulmenhq/gofulmen v0.3.6`, resolved by the release tag to commit
   `8ecab1b6aa075a04fb3213059e71486fc87ca721`;
 - `goneat v0.6.11`.

@@ -28,7 +28,7 @@ Bootstrap baseline:
   at `v0.2.0` (`b0f95f9733805ceee5ea16d52b035021e3245531`), retaining MIT
   provenance notices while dual-licensing Docpresser contributions under
   `MIT OR Apache-2.0`.
-- Go toolchain baseline: Go `1.26.10`+ (`GOTOOLCHAIN=local` in CI).
+- Go toolchain baseline: Go `1.26.11`+ (`GOTOOLCHAIN=local` in CI).
 - Foundation library: `github.com/fulmenhq/gofulmen v0.3.6`
   (`8ecab1b6aa075a04fb3213059e71486fc87ca721`) for embedded identity, typed
   configuration, structured stderr logging, signal handling, catalog exit codes,
