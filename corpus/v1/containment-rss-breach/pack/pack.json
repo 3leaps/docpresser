@@ -1,11 +1,11 @@
 {
   "contract": {
     "id": "docpresser.pack/1",
-    "sha256": "fca21dc027fb5a490cbcc30b80ec0d5707d601d6049ee4a74738cbdfd918b4eb"
+    "sha256": "c72d604146a61e68dd0522c12cfeec7541258d44fce95644de008a1488023cf5"
   },
   "comparator": {
     "id": "docpresser.comparator/1",
-    "sha256": "b46a99bbcf29b647fb882898328c0a27fd846f938f75f0f5cc8fd3ebdac8bf41"
+    "sha256": "dd5c8720815bd84e1dd5fc4d3c95b612efe9b1ad0b60a1c5100448b266ce9edf"
   },
   "state": "complete",
   "pack_kind": "structcorpus",

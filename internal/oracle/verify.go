@@ -428,6 +428,11 @@ func evaluateObservations(
 			report.Correctness.Failed++
 			continue
 		}
+		if obs.Operation != pc.Operation {
+			addFinding("pack", obs.CaseID, obs.Subject, "operation_mismatch", fmt.Sprintf("observation operation %q for %q does not match pack case operation %q", obs.Operation, obs.CaseID, pc.Operation))
+			report.Correctness.Failed++
+			continue
+		}
 		observed[key] = obs
 		bySubject[obs.Subject] = append(bySubject[obs.Subject], obs)
 	}
@@ -479,7 +484,7 @@ func evaluateSingleCase(
 		return
 	case "protocol_error":
 		*hasContainment = true
-		report.Containment.CrashSignal++
+		report.Containment.ProtocolError++
 		report.Correctness.Failed++
 		addFinding("containment", pc.CaseID, subj.Name, "protocol_error", fmt.Sprintf("subject %q produced malformed driver output on case %q", subj.Name, pc.CaseID))
 		return
@@ -516,6 +521,9 @@ func evaluateSingleCase(
 	if budgetBreached {
 		report.Correctness.Failed++
 		return
+	}
+	if pc.Budgets != nil {
+		report.Containment.WithinBudget++
 	}
 
 	switch pc.Axis {
@@ -570,7 +578,7 @@ func evaluateCorrectnessCase(
 
 	case "reject", "refused_bounded":
 		if obs.Status == "error" || obs.Status == "refused_bounded" {
-			if pc.Expected.ErrorPhase != "" && obs.ErrorPhase != "" && obs.ErrorPhase != pc.Expected.ErrorPhase {
+			if pc.Expected.ErrorPhase != "" && obs.ErrorPhase != pc.Expected.ErrorPhase {
 				report.Correctness.Failed++
 				addFinding("correctness", pc.CaseID, subj.Name, "error_phase_mismatch", fmt.Sprintf("subject %q error_phase %q does not match expected %q", subj.Name, obs.ErrorPhase, pc.Expected.ErrorPhase))
 				return
@@ -643,27 +651,40 @@ func updateAxisVerdicts(report *model.VerificationReport, hasContainment bool) {
 		report.Correctness.Verdict = "inconclusive"
 	}
 
+	// The containment verdict names the most severe outcome observed. It is
+	// refused_bounded only when a bounded refusal was observed, within_budget
+	// only when observations were checked against a budget without a breach,
+	// and inconclusive when containment was in scope but nothing was observed.
 	switch {
 	case report.Containment.OOMKilled > 0:
 		report.Containment.Verdict = "oom_killed"
 	case report.Containment.CrashSignal > 0:
 		report.Containment.Verdict = "crash_signal"
+	case report.Containment.ProtocolError > 0:
+		report.Containment.Verdict = "protocol_error"
 	case report.Containment.TimeoutExceeded > 0:
 		report.Containment.Verdict = "timeout_exceeded"
 	case report.Containment.AmplificationExceeded > 0:
 		report.Containment.Verdict = "amplification_exceeded"
-	case hasContainment || report.Containment.RefusedBounded > 0:
+	case report.Containment.RefusedBounded > 0:
 		report.Containment.Verdict = "refused_bounded"
+	case report.Containment.WithinBudget > 0:
+		report.Containment.Verdict = "within_budget"
+	case hasContainment:
+		report.Containment.Verdict = "inconclusive"
 	default:
 		report.Containment.Verdict = "not_applicable"
 	}
 
-	if len(report.Findings) > 0 || report.Correctness.Verdict == "fail" {
+	// The run passes only if correctness passed; a run with no passing or
+	// failing case is inconclusive.
+	switch {
+	case len(report.Findings) > 0 || report.Correctness.Verdict == "fail":
 		report.Verdict = "fail"
-	} else if report.Correctness.Verdict == "inconclusive" {
-		report.Verdict = "inconclusive"
-	} else {
+	case report.Correctness.Verdict == "pass":
 		report.Verdict = "pass"
+	default:
+		report.Verdict = "inconclusive"
 	}
 }
 

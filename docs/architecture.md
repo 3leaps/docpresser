@@ -200,11 +200,17 @@ The independent oracle evaluates retained evidence across four distinct axes:
 1. **`correctness`:** `pass`, `fail`, `unsupported`, or `inconclusive` against
    the pack's normative expectations (including detection of silent duplicate-key
    overwrites, float/integer corruption, or truncated multi-document streams).
-2. **`containment`:** for hazardous/amplification cases, distinguishes
-   `refused_bounded` (clean error within configured time and memory budgets) from
-   `oom_killed`, `crash_signal`, `timeout_exceeded`, and
-   `amplification_exceeded` (peak RSS or output exceeding declared amplification
-   ceiling).
+   An observation must match its case's input digest, length and operation; an
+   expected error phase must be the phase the subject reports.
+2. **`containment`:** for containment cases and cases with budgets, reports the
+   most severe outcome observed, in this order: `oom_killed`, `crash_signal`,
+   `protocol_error` (malformed driver output), `timeout_exceeded`,
+   `amplification_exceeded` (peak RSS, output or output/input ratio over its
+   budget, or a containment case accepted without refusal), `refused_bounded`
+   (a clean refusal was observed), `within_budget` (observations were checked
+   against a budget and none breached it), `inconclusive` (containment was in
+   scope but none of these was observed, for example every answer
+   `unsupported`), or `not_applicable`.
 3. **`migration_divergence`:** compares a target engine profile against a named
    incumbent baseline on dialect-sensitive inputs (for example YAML 1.2.2 Core
    versus `libyaml` YAML 1.1 scalars and `<<` merge keys), emitting categorized
@@ -213,3 +219,7 @@ The independent oracle evaluates retained evidence across four distinct axes:
    `p50`/`p95`/`p99` latency, `peak_rss_bytes`, and `peak_rss_bytes / input_bytes`
    amplification alongside recorded host CPU/OS, binary SHA-256, library version,
    and toolchain metadata.
+
+The overall verdict is `fail` if there is any finding or correctness failed,
+`pass` only if correctness passed, and `inconclusive` otherwise: a run in which
+every answer was `unsupported` is not a pass.

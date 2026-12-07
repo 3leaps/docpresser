@@ -97,18 +97,23 @@
         "refused_bounded",
         "oom_killed",
         "crash_signal",
+        "protocol_error",
         "timeout_exceeded",
-        "amplification_exceeded"
+        "amplification_exceeded",
+        "within_budget"
       ],
       "properties": {
         "verdict": {
           "type": "string",
           "enum": [
-            "refused_bounded",
             "oom_killed",
             "crash_signal",
+            "protocol_error",
             "timeout_exceeded",
             "amplification_exceeded",
+            "refused_bounded",
+            "within_budget",
+            "inconclusive",
             "not_applicable"
           ]
         },
@@ -124,11 +129,19 @@
           "type": "integer",
           "minimum": 0
         },
+        "protocol_error": {
+          "type": "integer",
+          "minimum": 0
+        },
         "timeout_exceeded": {
           "type": "integer",
           "minimum": 0
         },
         "amplification_exceeded": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "within_budget": {
           "type": "integer",
           "minimum": 0
         }

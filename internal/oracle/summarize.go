@@ -30,16 +30,18 @@ func SummarizeMarkdown(r model.VerificationReport) string {
 	)
 
 	b.WriteString("## 2. Containment Summary\n\n")
-	b.WriteString("| Verdict | Refused Bounded | OOM Killed | Crash Signal | Timeout Exceeded | Amplification Exceeded |\n")
-	b.WriteString("| --- | ---: | ---: | ---: | ---: | ---: |\n")
+	b.WriteString("| Verdict | Refused Bounded | OOM Killed | Crash Signal | Protocol Error | Timeout Exceeded | Amplification Exceeded | Within Budget |\n")
+	b.WriteString("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 	_, _ = fmt.Fprintf(&b,
-		"| `%s` | %d | %d | %d | %d | %d |\n\n",
+		"| `%s` | %d | %d | %d | %d | %d | %d | %d |\n\n",
 		r.Containment.Verdict,
 		r.Containment.RefusedBounded,
 		r.Containment.OOMKilled,
 		r.Containment.CrashSignal,
+		r.Containment.ProtocolError,
 		r.Containment.TimeoutExceeded,
 		r.Containment.AmplificationExceeded,
+		r.Containment.WithinBudget,
 	)
 
 	b.WriteString("## 3. Migration Divergence\n\n")

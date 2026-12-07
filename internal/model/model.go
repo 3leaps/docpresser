@@ -207,8 +207,10 @@ type ContainmentSummary struct {
 	RefusedBounded        int    `json:"refused_bounded"`
 	OOMKilled             int    `json:"oom_killed"`
 	CrashSignal           int    `json:"crash_signal"`
+	ProtocolError         int    `json:"protocol_error"`
 	TimeoutExceeded       int    `json:"timeout_exceeded"`
 	AmplificationExceeded int    `json:"amplification_exceeded"`
+	WithinBudget          int    `json:"within_budget"`
 }
 
 // MigrationSummary summarizes Axis 3 (Cross-Edition Migration Divergence).

@@ -24,19 +24,19 @@ var (
 // Pinned contract digests. Working revisions: the digests change until the
 // release that first ships them, and never after.
 const (
-	packV1SHA256               = "fca21dc027fb5a490cbcc30b80ec0d5707d601d6049ee4a74738cbdfd918b4eb"
-	comparatorV1SHA256         = "b46a99bbcf29b647fb882898328c0a27fd846f938f75f0f5cc8fd3ebdac8bf41"
+	packV1SHA256               = "c72d604146a61e68dd0522c12cfeec7541258d44fce95644de008a1488023cf5"
+	comparatorV1SHA256         = "dd5c8720815bd84e1dd5fc4d3c95b612efe9b1ad0b60a1c5100448b266ce9edf"
 	observationV1SHA256        = "71f4719ca60f862804e1ee2fb6d0252d7ef4ac69ab47483b1b097748aaeabae3"
 	runManifestV1SHA256        = "240913106cca31fdd3187331a41f5cff811599499adf30d775c4f8253504a0b1"
-	verificationReportV1SHA256 = "e9a2b713ad15e012aa89afdc39bb3ee7a658f9d302a4f756104e7ac720c7bbeb"
+	verificationReportV1SHA256 = "a039b9d18c2cca9e61ea8cc5be001d4476c3739c100be0a4eddfebf5ea42d4b6"
 )
 
 // Digests of the normative semantic vectors (schemas/docpresser/semantics)
 // of the revisions whose behavior is encoded in Go. Each is bound into its
 // contract digest, so the normative vectors are frozen with the revision.
 const (
-	packV1VectorsSHA256       = "27e977dbaf4ed0195cec20dffb6062f018b9e6006b93378832f4c6ee47fe79d1"
-	comparatorV1VectorsSHA256 = "f5ee50ae62f7dab68fd17262ed740de25b519c23190e1577fc5c762bc454828c"
+	packV1VectorsSHA256       = "ede042acec4c36dacbd065ab8ae78d6f51dc180903d21a00f19689fb6edf157e"
+	comparatorV1VectorsSHA256 = "43ab92fb0cf4f27f9518569ab4cd62d73d8cf7f33614bde31757ea866ff01e50"
 )
 
 func entries() []contract.Entry {
