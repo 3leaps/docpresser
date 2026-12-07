@@ -25,7 +25,7 @@ var (
 // release that first ships them, and never after.
 const (
 	packV1SHA256               = "c72d604146a61e68dd0522c12cfeec7541258d44fce95644de008a1488023cf5"
-	comparatorV1SHA256         = "87555a5aa1377444333ec2242e11646722cc6d32001b4aadb1346a69f4cb5e3c"
+	comparatorV1SHA256         = "c699e81f83071c66bfe706c2dd4da229be0abf8dccdbe05ecf2a9e56ff346f41"
 	observationV1SHA256        = "71f4719ca60f862804e1ee2fb6d0252d7ef4ac69ab47483b1b097748aaeabae3"
 	runManifestV1SHA256        = "240913106cca31fdd3187331a41f5cff811599499adf30d775c4f8253504a0b1"
 	verificationReportV1SHA256 = "a039b9d18c2cca9e61ea8cc5be001d4476c3739c100be0a4eddfebf5ea42d4b6"
@@ -36,7 +36,7 @@ const (
 // contract digest, so the normative vectors are frozen with the revision.
 const (
 	packV1VectorsSHA256       = "ede042acec4c36dacbd065ab8ae78d6f51dc180903d21a00f19689fb6edf157e"
-	comparatorV1VectorsSHA256 = "1fdc88873780ccbadedcd65a8704fb06ae2497bc01e6280172717ed23fecffe4"
+	comparatorV1VectorsSHA256 = "776ea6fd3a79c872756988cf5810b5efe0fb75e9197279e5dfad60f511a290f3"
 )
 
 func entries() []contract.Entry {
