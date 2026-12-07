@@ -8,7 +8,7 @@
   "run_id": "specimen-spurious-case",
   "profile": "smoke",
   "pack": {
-    "sha256": "c325405bc0c9085a5c5fe85288a8f768bdc35031440d56968544baed0f941ebd",
+    "sha256": "099f9848254e87646bc2c0d88f14b8261de1ab4c95b4a740e2b3631202ece41b",
     "contract": {
       "id": "docpresser.pack/1",
       "sha256": "c72d604146a61e68dd0522c12cfeec7541258d44fce95644de008a1488023cf5"

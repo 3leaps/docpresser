@@ -388,7 +388,9 @@ func evaluateObservations(
 	hasContainmentCases := false
 	for _, c := range cases {
 		caseMap[c.CaseID] = c
-		if c.Axis == "containment" {
+		// Containment is in scope for a containment case or any case with
+		// budgets, whether or not an observation for it is evaluated.
+		if c.Axis == "containment" || c.Budgets != nil {
 			hasContainmentCases = true
 		}
 	}
@@ -522,6 +524,11 @@ func evaluateSingleCase(
 		report.Correctness.Failed++
 		return
 	}
+	// A refusal on a case where containment is in scope is a bounded refusal,
+	// whatever the axis.
+	if (pc.Axis == "containment" || pc.Budgets != nil) && (obs.Status == "refused_bounded" || obs.Status == "error") {
+		report.Containment.RefusedBounded++
+	}
 	if pc.Budgets != nil {
 		report.Containment.WithinBudget++
 	}
@@ -531,7 +538,11 @@ func evaluateSingleCase(
 		*hasContainment = true
 		switch obs.Status {
 		case "refused_bounded", "error":
-			report.Containment.RefusedBounded++
+			if pc.Expected.ErrorPhase != "" && obs.ErrorPhase != pc.Expected.ErrorPhase {
+				report.Correctness.Failed++
+				addFinding("containment", pc.CaseID, subj.Name, "error_phase_mismatch", fmt.Sprintf("subject %q error_phase %q does not match expected %q", subj.Name, obs.ErrorPhase, pc.Expected.ErrorPhase))
+				return
+			}
 			report.Correctness.Passed++
 		case "ok":
 			report.Containment.AmplificationExceeded++
