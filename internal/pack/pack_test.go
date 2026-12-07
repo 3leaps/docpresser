@@ -179,9 +179,19 @@ func TestBindCorpus_RequiresCleanCommittedCheckout(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			dir := c.setup(t)
+			want := c.want
+			// A temporary directory inside an enclosing checkout is a
+			// subdirectory of that repository, which is refused with the
+			// subdirectory message; outside any checkout it is not a checkout.
+			if name == "not a git checkout" {
+				if top, err := corpusGitOutput(context.Background(), dir, "rev-parse", "--show-toplevel"); err == nil {
+					t.Logf("temporary directory is inside the checkout %s", top)
+					want = "is not the top of its git work tree"
+				}
+			}
 			_, err := BindCorpus(context.Background(), dir, "smoke", filepath.Join(t.TempDir(), "out"))
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("BindCorpus(%s) error = %v, want %q", name, err, c.want)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("BindCorpus(%s) error = %v, want %q", name, err, want)
 			}
 		})
 	}
