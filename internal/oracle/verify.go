@@ -209,12 +209,16 @@ func verifyPackRoot(
 
 	fileMap := make(map[string]model.PackFile, len(meta.Files))
 	var sumInputBytes int64
+	// casesRaw are the cases.ndjson bytes verified against pack.json. They are
+	// parsed as read here, never re-read, so the expectations evaluated are
+	// the ones the reported digest covers.
+	var casesRaw []byte
 	for _, f := range meta.Files {
 		if _, dup := fileMap[f.Path]; dup {
 			addFinding("pack", "", "", "duplicate_pack_file", fmt.Sprintf("duplicate file %q in pack.json", f.Path))
 			return meta, nil, false
 		}
-		raw, readErr := readRegularFile(packRoot, f.Path)
+		raw, readErr := readPackFile(packRoot, f.Path)
 		if readErr != nil {
 			addFinding("pack", "", "", "missing_pack_file", fmt.Sprintf("missing pack file %q: %v", f.Path, readErr))
 			return meta, nil, false
@@ -223,7 +227,9 @@ func verifyPackRoot(
 			addFinding("pack", "", "", "pack_file_tampered", fmt.Sprintf("pack file %q digest or byte length mismatch", f.Path))
 			return meta, nil, false
 		}
-		if f.Path != "cases.ndjson" {
+		if f.Path == "cases.ndjson" {
+			casesRaw = raw
+		} else {
 			sumInputBytes += f.Bytes
 		}
 		fileMap[f.Path] = f
@@ -239,11 +245,6 @@ func verifyPackRoot(
 		return meta, nil, false
 	}
 
-	casesRaw, err := readRegularFile(packRoot, "cases.ndjson")
-	if err != nil {
-		addFinding("pack", "", "", "missing_cases_ndjson", err.Error())
-		return meta, nil, false
-	}
 	cases, err := parseCases(packC, casesRaw)
 	if err != nil {
 		addFinding("pack", "", "", "invalid_cases_ndjson", err.Error())
@@ -816,6 +817,10 @@ func parseCases(packC *contract.Contract, data []byte) ([]model.PackCase, error)
 	}
 	return cases, nil
 }
+
+// readPackFile reads each file listed in pack.json; tests replace it to
+// count reads.
+var readPackFile = readRegularFile
 
 func readRegularFile(root *os.Root, relPath string) ([]byte, error) {
 	f, err := root.Open(relPath)

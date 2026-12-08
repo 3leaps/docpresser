@@ -188,6 +188,10 @@ func LoadAndValidatePack(packDir string) (*LoadedPack, error) {
 
 	fileMap := make(map[string]model.PackFile, len(meta.Files))
 	var actualInputBytes int64
+	// casesBytes are the cases.ndjson bytes verified against pack.json. They
+	// are parsed as read here, never re-read, so the expectations evaluated
+	// are the ones the recorded digest covers.
+	var casesBytes []byte
 	for _, f := range meta.Files {
 		if _, dup := fileMap[f.Path]; dup {
 			return nil, fmt.Errorf("duplicate file entry %q in pack.json", f.Path)
@@ -198,7 +202,7 @@ func LoadAndValidatePack(packDir string) (*LoadedPack, error) {
 			}
 			actualInputBytes += f.Bytes
 		}
-		raw, err := readRootFile(root, f.Path)
+		raw, err := readPackFile(root, f.Path)
 		if err != nil {
 			return nil, fmt.Errorf("read pack file %q: %w", f.Path, err)
 		}
@@ -208,6 +212,9 @@ func LoadAndValidatePack(packDir string) (*LoadedPack, error) {
 		gotSHA := sha256Hex(raw)
 		if gotSHA != f.SHA256 {
 			return nil, fmt.Errorf("pack file %q sha256 mismatch: got %s, want %s", f.Path, gotSHA, f.SHA256)
+		}
+		if f.Path == "cases.ndjson" {
+			casesBytes = raw
 		}
 		fileMap[f.Path] = f
 	}
@@ -220,10 +227,6 @@ func LoadAndValidatePack(packDir string) (*LoadedPack, error) {
 		return nil, fmt.Errorf("pack.json total_input_bytes %d does not match sum of input files %d", meta.TotalInputBytes, actualInputBytes)
 	}
 
-	casesBytes, err := readRootFile(root, "cases.ndjson")
-	if err != nil {
-		return nil, fmt.Errorf("read cases.ndjson: %w", err)
-	}
 	cases, err := ParseCasesNDJSON(packC, casesBytes)
 	if err != nil {
 		return nil, err
@@ -370,6 +373,10 @@ func mkdirAllInRoot(root *os.Root, relDir string) error {
 	}
 	return nil
 }
+
+// readPackFile reads each file listed in pack.json; tests replace it to
+// count reads.
+var readPackFile = readRootFile
 
 func readRootFile(root *os.Root, relPath string) ([]byte, error) {
 	f, err := root.Open(relPath)
