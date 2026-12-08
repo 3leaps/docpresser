@@ -19,7 +19,7 @@
     "count": 1,
     "contract": {
       "id": "docpresser.observation/1",
-      "sha256": "2bae93f8b2880c13f0ebcd39b5b9ac8512573a35060940dcc82c62610268ab3b"
+      "sha256": "55543c37af100b069840c2130fc30a29b08f604bf628710feba65a484a607d05"
     }
   },
   "driver_protocol": "docpresser-driver/v0",

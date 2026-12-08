@@ -11,6 +11,7 @@
     "input_sha256",
     "input_bytes",
     "status",
+    "output_bytes",
     "duration_ns",
     "peak_rss_bytes",
     "exit_code"
@@ -67,8 +68,12 @@
       "$ref": "#/$defs/sha256"
     },
     "output_bytes": {
-      "type": "integer",
-      "minimum": 0
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Bytes of output the answer produced (0 for a refusal, an error or unsupported), or null when an accepted answer did not establish its output size."
     },
     "document_count": {
       "type": "integer",

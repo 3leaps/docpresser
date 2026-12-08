@@ -282,8 +282,12 @@
             "description": "Largest measured peak RSS across the subject's observations, or null when none was measured."
           },
           "max_amplification_ratio": {
-            "type": "number",
-            "minimum": 0
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Largest output/input ratio across the subject's observations with a measured output size, or null when none was measured."
           }
         }
       }

@@ -50,6 +50,7 @@ func TestRecorderEndToEndWithOracle(t *testing.T) {
 		if c.Expected.Outcome == "reject" {
 			status = "error"
 		}
+		outBytes := int64(len(c.Expected.CanonicalValue))
 		obs := model.Observation{
 			CaseID:         c.CaseID,
 			Subject:        "yamlprims-go",
@@ -59,7 +60,7 @@ func TestRecorderEndToEndWithOracle(t *testing.T) {
 			InputBytes:     c.InputBytes,
 			Status:         status,
 			OutputSHA256:   c.Expected.OutputSHA256,
-			OutputBytes:    int64(len(c.Expected.CanonicalValue)),
+			OutputBytes:    &outBytes,
 			CanonicalValue: c.Expected.CanonicalValue,
 			ErrorPhase:     c.Expected.ErrorPhase,
 			DurationNs:     50000,

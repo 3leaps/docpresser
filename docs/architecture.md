@@ -213,8 +213,10 @@ The independent oracle evaluates retained evidence across four distinct axes:
    these was observed, for example every answer `unsupported`), or
    `not_applicable`. A budget is checked only against a measurement the
    observation carries. An observation records `peak_rss_bytes: null` when the
-   platform does not report peak RSS; an RSS budget on that observation is
-   counted as `budget_unmeasured` instead of `within_budget`, and any
+   platform does not report peak RSS, and `output_bytes: null` when an
+   accepted answer established no output size; an RSS, output or
+   amplification budget without its measurement is counted as
+   `budget_unmeasured` instead of `within_budget`, and any
    unmeasured budget makes the verdict `inconclusive` unless a more severe
    outcome was observed. A breach of another budget still counts.
 3. **`migration_divergence`:** compares a target engine profile against a named
@@ -223,8 +225,9 @@ The independent oracle evaluates retained evidence across four distinct axes:
    migration findings rather than pass/fail verdicts.
 4. **`telemetry`:** reports input sizes, throughput (`MiB/s`, `docs/s`),
    `p50`/`p95`/`p99` latency, the largest measured `peak_rss_bytes` (`null`
-   when no observation measured it), and `output_bytes / input_bytes`
-   amplification alongside recorded host CPU/OS, binary SHA-256, library version,
+   when no observation measured it), and the largest amplification ratio,
+   `output_bytes / input_bytes` (`null` likewise), alongside recorded host
+   CPU/OS, binary SHA-256, library version,
    and toolchain metadata.
 
 The overall verdict is `fail` if there is any finding or correctness failed,

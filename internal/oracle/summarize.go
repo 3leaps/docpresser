@@ -77,9 +77,9 @@ func SummarizeMarkdown(r model.VerificationReport) string {
 		b.WriteString("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 		for _, t := range r.Telemetry {
 			_, _ = fmt.Fprintf(&b,
-				"| `%s` | `%s` | %d | %.3f | %.3f | %d | %d | %d | %s | %.3f |\n",
+				"| `%s` | `%s` | %d | %.3f | %.3f | %d | %d | %d | %s | %s |\n",
 				t.Subject, t.Role, t.Cases, t.ThroughputMiBPerS, t.DocsPerS,
-				t.P50Ns, t.P95Ns, t.P99Ns, peakRSSCell(t.PeakRSSBytes), t.MaxAmplificationRatio,
+				t.P50Ns, t.P95Ns, t.P99Ns, peakRSSCell(t.PeakRSSBytes), ratioCell(t.MaxAmplificationRatio),
 			)
 		}
 		b.WriteString("\n")
@@ -103,4 +103,13 @@ func peakRSSCell(v *int64) string {
 		return "n/a"
 	}
 	return strconv.FormatInt(*v, 10)
+}
+
+// ratioCell renders an amplification ratio, or "n/a" when no observation
+// measured its output.
+func ratioCell(v *float64) string {
+	if v == nil {
+		return "n/a"
+	}
+	return strconv.FormatFloat(*v, 'f', 3, 64)
 }

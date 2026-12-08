@@ -45,7 +45,7 @@ type Response struct {
 	SubjectVersion string   `json:"subject_version,omitempty"`
 	Status         string   `json:"status"`
 	OutputSHA256   string   `json:"output_sha256,omitempty"`
-	OutputBytes    int64    `json:"output_bytes,omitempty"`
+	OutputBytes    *int64   `json:"output_bytes,omitempty"`
 	DocumentCount  int      `json:"document_count,omitempty"`
 	EventCount     int      `json:"event_count,omitempty"`
 	CanonicalValue string   `json:"canonical_value,omitempty"`
@@ -349,10 +349,7 @@ func (c *Client) ExecuteCase(ctx context.Context, pc model.PackCase, inputBytes 
 		sum := sha256.Sum256([]byte(resp.CanonicalValue))
 		obs.OutputSHA256 = hex.EncodeToString(sum[:])
 	}
-	obs.OutputBytes = resp.OutputBytes
-	if obs.OutputBytes == 0 && resp.CanonicalValue != "" {
-		obs.OutputBytes = int64(len(resp.CanonicalValue))
-	}
+	obs.OutputBytes = responseOutputBytes(resp)
 	obs.DocumentCount = resp.DocumentCount
 	obs.EventCount = resp.EventCount
 	obs.ErrorPhase = resp.ErrorPhase
@@ -444,4 +441,21 @@ func peakRSS(res *containment.Result) *int64 {
 	}
 	v := res.PeakRSSBytes
 	return &v
+}
+
+// responseOutputBytes is the output size a response establishes: the size the
+// driver reported, else the length of the canonical value it returned. An
+// answer that produced no output (a refusal, an error or unsupported) has
+// size zero. An accepted answer with neither is unmeasured (nil), never zero.
+func responseOutputBytes(resp Response) *int64 {
+	var n int64
+	switch {
+	case resp.OutputBytes != nil:
+		n = *resp.OutputBytes
+	case resp.CanonicalValue != "":
+		n = int64(len(resp.CanonicalValue))
+	case resp.Status == "ok":
+		return nil
+	}
+	return &n
 }

@@ -87,7 +87,7 @@ type Observation struct {
 	InputBytes     int64    `json:"input_bytes"`
 	Status         string   `json:"status"`
 	OutputSHA256   string   `json:"output_sha256,omitempty"`
-	OutputBytes    int64    `json:"output_bytes,omitempty"`
+	OutputBytes    *int64   `json:"output_bytes"` // nil: not measured
 	DocumentCount  int      `json:"document_count,omitempty"`
 	EventCount     int      `json:"event_count,omitempty"`
 	CanonicalValue string   `json:"canonical_value,omitempty"`
@@ -232,18 +232,18 @@ type MigrationFinding struct {
 
 // SubjectTelemetry summarizes Axis 4 (Comparative Telemetry) for one subject.
 type SubjectTelemetry struct {
-	Subject               string  `json:"subject"`
-	Role                  string  `json:"role"`
-	Cases                 int     `json:"cases"`
-	TotalInputBytes       int64   `json:"total_input_bytes"`
-	TotalDurationNs       int64   `json:"total_duration_ns"`
-	ThroughputMiBPerS     float64 `json:"throughput_mib_per_s"`
-	DocsPerS              float64 `json:"docs_per_s"`
-	P50Ns                 int64   `json:"p50_ns"`
-	P95Ns                 int64   `json:"p95_ns"`
-	P99Ns                 int64   `json:"p99_ns"`
-	PeakRSSBytes          *int64  `json:"peak_rss_bytes"` // nil: no observation measured it
-	MaxAmplificationRatio float64 `json:"max_amplification_ratio"`
+	Subject               string   `json:"subject"`
+	Role                  string   `json:"role"`
+	Cases                 int      `json:"cases"`
+	TotalInputBytes       int64    `json:"total_input_bytes"`
+	TotalDurationNs       int64    `json:"total_duration_ns"`
+	ThroughputMiBPerS     float64  `json:"throughput_mib_per_s"`
+	DocsPerS              float64  `json:"docs_per_s"`
+	P50Ns                 int64    `json:"p50_ns"`
+	P95Ns                 int64    `json:"p95_ns"`
+	P99Ns                 int64    `json:"p99_ns"`
+	PeakRSSBytes          *int64   `json:"peak_rss_bytes"`          // nil: no observation measured it
+	MaxAmplificationRatio *float64 `json:"max_amplification_ratio"` // nil: no observation measured output
 }
 
 // Finding represents a specific verification failure or discrepancy.

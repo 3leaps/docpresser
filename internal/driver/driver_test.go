@@ -174,13 +174,16 @@ func TestFaultDriverAllSixModes(t *testing.T) {
 			if obs.Status != tc.wantStatus {
 				t.Fatalf("mode %s: Status = %q, want %q (obs=%+v)", tc.mode, obs.Status, tc.wantStatus, obs)
 			}
-			if obs.PeakRSSBytes == nil {
+			if !containment.PeakRSSReported {
+				if obs.PeakRSSBytes != nil {
+					t.Fatalf("mode %s: PeakRSSBytes = %d on a platform that does not report it", tc.mode, *obs.PeakRSSBytes)
+				}
+			} else if obs.PeakRSSBytes == nil {
 				t.Fatalf("mode %s: PeakRSSBytes not measured; this platform reports rusage", tc.mode)
-			}
-			if tc.mode == "rss_spike" && *obs.PeakRSSBytes <= pc.Budgets.MaxRSSBytes {
+			} else if tc.mode == "rss_spike" && *obs.PeakRSSBytes <= pc.Budgets.MaxRSSBytes {
 				t.Fatalf("mode rss_spike: PeakRSSBytes = %d, want > %d", *obs.PeakRSSBytes, pc.Budgets.MaxRSSBytes)
 			}
-			if tc.mode != "rss_spike" && tc.mode != "memory_spike" && *obs.PeakRSSBytes > pc.Budgets.MaxRSSBytes {
+			if obs.PeakRSSBytes != nil && tc.mode != "rss_spike" && tc.mode != "memory_spike" && *obs.PeakRSSBytes > pc.Budgets.MaxRSSBytes {
 				t.Fatalf("mode %s: PeakRSSBytes = %d exceeds %d", tc.mode, *obs.PeakRSSBytes, pc.Budgets.MaxRSSBytes)
 			}
 			if tc.wantCode != "" && obs.ErrorCode != tc.wantCode {
@@ -227,5 +230,28 @@ func TestExecuteCaseRefusesChangedInput(t *testing.T) {
 	}
 	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
 		t.Fatalf("the subject ran on changed input (stat err %v)", err)
+	}
+}
+
+func TestResponseOutputBytes(t *testing.T) {
+	n := func(v int64) *int64 { return &v }
+	for name, tc := range map[string]struct {
+		resp Response
+		want *int64
+	}{
+		"reported":                         {Response{Status: "ok", OutputBytes: n(9)}, n(9)},
+		"reported zero":                    {Response{Status: "ok", OutputBytes: n(0)}, n(0)},
+		"reported wins over value":         {Response{Status: "ok", OutputBytes: n(9), CanonicalValue: "abc"}, n(9)},
+		"derived from the canonical value": {Response{Status: "ok", CanonicalValue: "abc"}, n(3)},
+		"accepted without a size":          {Response{Status: "ok", OutputSHA256: "00"}, nil},
+		"refusal":                          {Response{Status: "refused_bounded"}, n(0)},
+		"error":                            {Response{Status: "error"}, n(0)},
+		"unsupported":                      {Response{Status: "unsupported"}, n(0)},
+		"refusal reporting a size":         {Response{Status: "error", OutputBytes: n(4)}, n(4)},
+	} {
+		got := responseOutputBytes(tc.resp)
+		if (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
 	}
 }

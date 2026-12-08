@@ -46,3 +46,31 @@ func TestSummaryShowsUnmeasuredPeakRSS(t *testing.T) {
 		}
 	}
 }
+
+// TestTelemetryAmplificationIgnoresUnmeasured checks that an unmeasured
+// output size is never reported as a zero ratio.
+func TestTelemetryAmplificationIgnoresUnmeasured(t *testing.T) {
+	subj := model.SubjectMetadata{Name: "t", Role: "target"}
+	o := func(out *int64) model.Observation {
+		return model.Observation{InputBytes: 4, DurationNs: 1000, OutputBytes: out}
+	}
+	if got := computeSubjectTelemetry(subj, []model.Observation{o(nil), o(nil)}).MaxAmplificationRatio; got != nil {
+		t.Fatalf("all unmeasured: ratio %v, want nil", *got)
+	}
+	for name, obs := range map[string][]model.Observation{
+		"unmeasured first": {o(nil), o(int64Ptr(2)), o(int64Ptr(10))},
+		"unmeasured last":  {o(int64Ptr(10)), o(int64Ptr(2)), o(nil)},
+	} {
+		got := computeSubjectTelemetry(subj, obs).MaxAmplificationRatio
+		if got == nil || *got != 2.5 {
+			t.Errorf("%s: ratio %v, want 2.5", name, got)
+		}
+	}
+	if got := computeSubjectTelemetry(subj, []model.Observation{o(int64Ptr(0))}).MaxAmplificationRatio; got == nil || *got != 0 {
+		t.Fatalf("measured zero output: ratio %v, want 0", got)
+	}
+	report := model.VerificationReport{Telemetry: []model.SubjectTelemetry{{Subject: "a", Role: "target"}}}
+	if md := SummarizeMarkdown(report); !strings.Contains(md, "| n/a | n/a |") {
+		t.Errorf("summary does not show both unmeasured cells:\n%s", md)
+	}
+}

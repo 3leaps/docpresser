@@ -224,7 +224,7 @@ func bootstrapCorpusV1(corpusRoot string) error {
 		InputBytes:     int64(len(inputYAML)),
 		Status:         "ok",
 		OutputSHA256:   outSHA,
-		OutputBytes:    int64(len(canonicalOut)),
+		OutputBytes:    int64Ptr(int64(len(canonicalOut))),
 		DocumentCount:  1,
 		CanonicalValue: canonicalOut,
 		DurationNs:     125000,

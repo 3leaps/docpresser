@@ -24,6 +24,9 @@ func killProcessGroup(cmd *exec.Cmd) {
 	_ = cmd.Process.Kill()
 }
 
+// PeakRSSReported is true: rusage reports a subprocess's peak RSS here.
+const PeakRSSReported = true
+
 func extractProcessTelemetry(state *os.ProcessState) (peakRSSBytes int64, measured bool, signalName string) {
 	if state == nil {
 		return 0, false, ""

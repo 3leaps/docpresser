@@ -25,10 +25,10 @@ var (
 // release that first ships them, and never after.
 const (
 	packV1SHA256               = "c72d604146a61e68dd0522c12cfeec7541258d44fce95644de008a1488023cf5"
-	comparatorV1SHA256         = "992eb947d33f81a2ac41e0a66a45455dfc809576b1b754fd1a58cdb2dc51b860"
-	observationV1SHA256        = "2bae93f8b2880c13f0ebcd39b5b9ac8512573a35060940dcc82c62610268ab3b"
+	comparatorV1SHA256         = "1aa9d24531d3c7f41e1bb9737a03f3e16a304568515be009be0a48826846d484"
+	observationV1SHA256        = "55543c37af100b069840c2130fc30a29b08f604bf628710feba65a484a607d05"
 	runManifestV1SHA256        = "240913106cca31fdd3187331a41f5cff811599499adf30d775c4f8253504a0b1"
-	verificationReportV1SHA256 = "1fde21a5cdb25d4d7b2f5677b82d995689e0536525309a5782d8658ba6e13df1"
+	verificationReportV1SHA256 = "2eaf0a76a161efa16eea44a80b62b3f513c75a73823bc7bc3dfc6f05b6a39b1a"
 )
 
 // Digests of the normative semantic vectors (schemas/docpresser/semantics)
@@ -36,7 +36,7 @@ const (
 // contract digest, so the normative vectors are frozen with the revision.
 const (
 	packV1VectorsSHA256       = "ede042acec4c36dacbd065ab8ae78d6f51dc180903d21a00f19689fb6edf157e"
-	comparatorV1VectorsSHA256 = "54bb646264f6c0d3ace89dbe6654203b50f26534b541801581794a87929e27c0"
+	comparatorV1VectorsSHA256 = "ef0eda64bf852649e3e27306a1dd74d752d7380e4ec16c2252314aeed1e15571"
 )
 
 func entries() []contract.Entry {

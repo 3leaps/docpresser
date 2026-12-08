@@ -15,6 +15,10 @@ func killProcessGroup(cmd *exec.Cmd) {
 	}
 }
 
+// PeakRSSReported is false: this platform does not report a subprocess's
+// peak RSS, so observations record it as unmeasured.
+const PeakRSSReported = false
+
 // extractProcessTelemetry reports no peak RSS: this platform's process state
 // does not carry it, so it is unmeasured rather than zero.
 func extractProcessTelemetry(_ *os.ProcessState) (peakRSSBytes int64, measured bool, signalName string) {

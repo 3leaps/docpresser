@@ -496,7 +496,8 @@ func evaluateSingleCase(
 	// Check explicit resource budgets when configured
 	// A budget is checked only against a measurement the observation carries.
 	// A requested measurement that is absent (peak RSS on a platform that does
-	// not report it) leaves the budget unmeasured: it is not credited as within
+	// not report it, or the output size of an accepted answer that did not
+	// state it) leaves the budget unmeasured: it is not credited as within
 	// budget, and a breach of another budget still counts.
 	budgetBreached := false
 	budgetUnmeasured := false
@@ -517,14 +518,20 @@ func evaluateSingleCase(
 				addFinding("containment", pc.CaseID, subj.Name, "rss_budget_exceeded", fmt.Sprintf("peak_rss_bytes %d exceeded budget %d", *obs.PeakRSSBytes, pc.Budgets.MaxRSSBytes))
 			}
 		}
-		if pc.Budgets.MaxOutputBytes > 0 && obs.OutputBytes > pc.Budgets.MaxOutputBytes {
-			budgetBreached = true
-			report.Containment.AmplificationExceeded++
-			addFinding("containment", pc.CaseID, subj.Name, "output_budget_exceeded", fmt.Sprintf("output_bytes %d exceeded budget %d", obs.OutputBytes, pc.Budgets.MaxOutputBytes))
+		if pc.Budgets.MaxOutputBytes > 0 {
+			switch {
+			case obs.OutputBytes == nil:
+				budgetUnmeasured = true
+			case *obs.OutputBytes > pc.Budgets.MaxOutputBytes:
+				budgetBreached = true
+				report.Containment.AmplificationExceeded++
+				addFinding("containment", pc.CaseID, subj.Name, "output_budget_exceeded", fmt.Sprintf("output_bytes %d exceeded budget %d", *obs.OutputBytes, pc.Budgets.MaxOutputBytes))
+			}
 		}
 		if pc.Budgets.MaxAmplificationRatio > 0 {
-			ratio := amplificationRatio(obs.InputBytes, obs.OutputBytes)
-			if ratio > pc.Budgets.MaxAmplificationRatio {
+			if obs.OutputBytes == nil {
+				budgetUnmeasured = true
+			} else if ratio := amplificationRatio(obs.InputBytes, *obs.OutputBytes); ratio > pc.Budgets.MaxAmplificationRatio {
 				budgetBreached = true
 				report.Containment.AmplificationExceeded++
 				addFinding("containment", pc.CaseID, subj.Name, "amplification_budget_exceeded", fmt.Sprintf("amplification ratio %.2f exceeded budget %.2f", ratio, pc.Budgets.MaxAmplificationRatio))
@@ -736,9 +743,11 @@ func computeSubjectTelemetry(subj model.SubjectMetadata, obsList []model.Observa
 			v := *obs.PeakRSSBytes
 			t.PeakRSSBytes = &v
 		}
-		ratio := amplificationRatio(obs.InputBytes, obs.OutputBytes)
-		if ratio > t.MaxAmplificationRatio {
-			t.MaxAmplificationRatio = ratio
+		if obs.OutputBytes != nil {
+			ratio := amplificationRatio(obs.InputBytes, *obs.OutputBytes)
+			if t.MaxAmplificationRatio == nil || ratio > *t.MaxAmplificationRatio {
+				t.MaxAmplificationRatio = &ratio
+			}
 		}
 	}
 	sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
@@ -752,7 +761,10 @@ func computeSubjectTelemetry(subj model.SubjectMetadata, obsList []model.Observa
 		mib := float64(t.TotalInputBytes) / (1024.0 * 1024.0)
 		t.ThroughputMiBPerS = roundMetric(mib / seconds)
 	}
-	t.MaxAmplificationRatio = roundMetric(t.MaxAmplificationRatio)
+	if t.MaxAmplificationRatio != nil {
+		r := roundMetric(*t.MaxAmplificationRatio)
+		t.MaxAmplificationRatio = &r
+	}
 	return t
 }
 

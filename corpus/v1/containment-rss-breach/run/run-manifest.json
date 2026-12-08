@@ -8,7 +8,7 @@
   "run_id": "specimen-containment-rss-breach",
   "profile": "smoke",
   "pack": {
-    "sha256": "4eb34555785d0246f459240580b1d75f75524173e13198939e2ad56a5896d511",
+    "sha256": "74696086318c7715a72aa933a7d967f5090228d2a88e78a61613d35504094468",
     "contract": {
       "id": "docpresser.pack/1",
       "sha256": "c72d604146a61e68dd0522c12cfeec7541258d44fce95644de008a1488023cf5"
@@ -19,7 +19,7 @@
     "count": 1,
     "contract": {
       "id": "docpresser.observation/1",
-      "sha256": "2bae93f8b2880c13f0ebcd39b5b9ac8512573a35060940dcc82c62610268ab3b"
+      "sha256": "55543c37af100b069840c2130fc30a29b08f604bf628710feba65a484a607d05"
     }
   },
   "driver_protocol": "docpresser-driver/v0",
