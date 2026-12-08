@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -198,5 +199,33 @@ func TestPeakRSSRecordsOnlyMeasurements(t *testing.T) {
 	}
 	if got := peakRSS(&containment.Result{PeakRSSBytes: 4096, PeakRSSMeasured: true}); got == nil || *got != 4096 {
 		t.Fatalf("measured: %v, want 4096", got)
+	}
+}
+
+// TestExecuteCaseRefusesChangedInput checks that the bytes handed to the
+// subject are the case's input: a different length or digest is refused
+// before anything runs, so an observation never carries the case's digest
+// for other bytes.
+func TestExecuteCaseRefusesChangedInput(t *testing.T) {
+	sentinel := filepath.Join(t.TempDir(), "ran")
+	client := &Client{Name: "probe", Role: "target", Command: "/bin/sh", Args: []string{"-c", "touch " + sentinel}}
+	if runtime.GOOS == "windows" {
+		client.Command, client.Args = "cmd.exe", []string{"/c", "type nul > " + sentinel}
+	}
+	orig := []byte(`{"a":1}`)
+	sum := sha256.Sum256(orig)
+	pc := model.PackCase{CaseID: "c1", Operation: "load_value", InputSHA256: hex.EncodeToString(sum[:]), InputBytes: int64(len(orig))}
+	for name, in := range map[string][]byte{
+		"longer":         []byte(`{"a":1} `),
+		"same length":    []byte(`{"a":2}`),
+		"empty":          {},
+		"shorter prefix": []byte(`{"a":1`),
+	} {
+		if _, err := client.ExecuteCase(context.Background(), pc, in); err == nil || !strings.Contains(err.Error(), "input changed since the pack was validated") {
+			t.Errorf("%s: err = %v, want a changed-input refusal", name, err)
+		}
+	}
+	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+		t.Fatalf("the subject ran on changed input (stat err %v)", err)
 	}
 }

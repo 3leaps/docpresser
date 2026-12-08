@@ -225,8 +225,16 @@ func (c *Client) Metadata() (model.SubjectMetadata, error) {
 	}, nil
 }
 
-// ExecuteCase runs a single PackCase against the subject driver inside the containment supervisor.
+// ExecuteCase runs a single PackCase against the subject driver inside the
+// containment supervisor. The input bytes must be the case's input: their
+// length and SHA-256 are checked against the case before execution, so the
+// observation's input digest describes the bytes the subject received.
 func (c *Client) ExecuteCase(ctx context.Context, pc model.PackCase, inputBytes []byte) (model.Observation, error) {
+	sum := sha256.Sum256(inputBytes)
+	if int64(len(inputBytes)) != pc.InputBytes || hex.EncodeToString(sum[:]) != pc.InputSHA256 {
+		return model.Observation{}, fmt.Errorf("case %q input changed since the pack was validated: %d bytes, sha256 %s; case records %d bytes, sha256 %s",
+			pc.CaseID, len(inputBytes), hex.EncodeToString(sum[:]), pc.InputBytes, pc.InputSHA256)
+	}
 	req := Request{
 		Version:     ProtocolVersion,
 		CaseID:      pc.CaseID,
