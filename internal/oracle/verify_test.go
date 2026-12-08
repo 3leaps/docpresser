@@ -228,7 +228,7 @@ func bootstrapCorpusV1(corpusRoot string) error {
 		DocumentCount:  1,
 		CanonicalValue: canonicalOut,
 		DurationNs:     125000,
-		PeakRSSBytes:   4096000,
+		PeakRSSBytes:   int64Ptr(4096000),
 		ExitCode:       0,
 	}
 
@@ -405,7 +405,7 @@ func bootstrapCorpusV1(corpusRoot string) error {
 	containObs := baseObs
 	containObs.Status = "refused_bounded"
 	containObs.ErrorPhase = "limit"
-	containObs.PeakRSSBytes = 64 * 1024 * 1024
+	containObs.PeakRSSBytes = int64Ptr(64 * 1024 * 1024)
 	if err := writeSpecimen("containment-rss-breach", []model.PackCase{containCase}, []model.Observation{containObs}, nil); err != nil {
 		return err
 	}
@@ -425,3 +425,5 @@ func bootstrapCorpusV1(corpusRoot string) error {
 	migObs.OutputSHA256 = strings.Repeat("e", 64)
 	return writeSpecimen("migration-divergence", []model.PackCase{migCase}, []model.Observation{migObs}, nil)
 }
+
+func int64Ptr(v int64) *int64 { return &v }

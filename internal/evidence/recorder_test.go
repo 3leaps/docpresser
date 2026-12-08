@@ -44,6 +44,7 @@ func TestRecorderEndToEndWithOracle(t *testing.T) {
 		t.Fatalf("NewRecorder failed: %v", err)
 	}
 
+	peakRSS := int64(2048000)
 	for _, c := range loaded.Cases {
 		status := "ok"
 		if c.Expected.Outcome == "reject" {
@@ -62,7 +63,7 @@ func TestRecorderEndToEndWithOracle(t *testing.T) {
 			CanonicalValue: c.Expected.CanonicalValue,
 			ErrorPhase:     c.Expected.ErrorPhase,
 			DurationNs:     50000,
-			PeakRSSBytes:   2048000,
+			PeakRSSBytes:   &peakRSS,
 			ExitCode:       0,
 		}
 		if err := rec.Record(obs); err != nil {

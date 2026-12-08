@@ -8,7 +8,7 @@
   "run_id": "specimen-migration-divergence",
   "profile": "smoke",
   "pack": {
-    "sha256": "defcffc5c237c0bb0e1ba63ca6d5e50eb131b7471589045fc5677f711ab32078",
+    "sha256": "69f9bb3e5acd6ffbdad60b4d99688e616e3c8c7e5b76ee32493d749e2b21391c",
     "contract": {
       "id": "docpresser.pack/1",
       "sha256": "c72d604146a61e68dd0522c12cfeec7541258d44fce95644de008a1488023cf5"
@@ -19,7 +19,7 @@
     "count": 1,
     "contract": {
       "id": "docpresser.observation/1",
-      "sha256": "71f4719ca60f862804e1ee2fb6d0252d7ef4ac69ab47483b1b097748aaeabae3"
+      "sha256": "2bae93f8b2880c13f0ebcd39b5b9ac8512573a35060940dcc82c62610268ab3b"
     }
   },
   "driver_protocol": "docpresser-driver/v0",

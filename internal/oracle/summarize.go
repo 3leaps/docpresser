@@ -3,6 +3,7 @@ package oracle
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/3leaps/docpresser/internal/model"
@@ -30,10 +31,10 @@ func SummarizeMarkdown(r model.VerificationReport) string {
 	)
 
 	b.WriteString("## 2. Containment Summary\n\n")
-	b.WriteString("| Verdict | Refused Bounded | OOM Killed | Crash Signal | Protocol Error | Timeout Exceeded | Amplification Exceeded | Within Budget |\n")
-	b.WriteString("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+	b.WriteString("| Verdict | Refused Bounded | OOM Killed | Crash Signal | Protocol Error | Timeout Exceeded | Amplification Exceeded | Within Budget | Budget Unmeasured |\n")
+	b.WriteString("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 	_, _ = fmt.Fprintf(&b,
-		"| `%s` | %d | %d | %d | %d | %d | %d | %d |\n\n",
+		"| `%s` | %d | %d | %d | %d | %d | %d | %d | %d |\n\n",
 		r.Containment.Verdict,
 		r.Containment.RefusedBounded,
 		r.Containment.OOMKilled,
@@ -42,6 +43,7 @@ func SummarizeMarkdown(r model.VerificationReport) string {
 		r.Containment.TimeoutExceeded,
 		r.Containment.AmplificationExceeded,
 		r.Containment.WithinBudget,
+		r.Containment.BudgetUnmeasured,
 	)
 
 	b.WriteString("## 3. Migration Divergence\n\n")
@@ -75,9 +77,9 @@ func SummarizeMarkdown(r model.VerificationReport) string {
 		b.WriteString("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 		for _, t := range r.Telemetry {
 			_, _ = fmt.Fprintf(&b,
-				"| `%s` | `%s` | %d | %.3f | %.3f | %d | %d | %d | %d | %.3f |\n",
+				"| `%s` | `%s` | %d | %.3f | %.3f | %d | %d | %d | %s | %.3f |\n",
 				t.Subject, t.Role, t.Cases, t.ThroughputMiBPerS, t.DocsPerS,
-				t.P50Ns, t.P95Ns, t.P99Ns, t.PeakRSSBytes, t.MaxAmplificationRatio,
+				t.P50Ns, t.P95Ns, t.P99Ns, peakRSSCell(t.PeakRSSBytes), t.MaxAmplificationRatio,
 			)
 		}
 		b.WriteString("\n")
@@ -93,4 +95,12 @@ func SummarizeMarkdown(r model.VerificationReport) string {
 		}
 	}
 	return b.String()
+}
+
+// peakRSSCell renders a peak RSS, or "n/a" when no observation measured it.
+func peakRSSCell(v *int64) string {
+	if v == nil {
+		return "n/a"
+	}
+	return strconv.FormatInt(*v, 10)
 }

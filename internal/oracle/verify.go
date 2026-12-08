@@ -494,7 +494,12 @@ func evaluateSingleCase(
 	}
 
 	// Check explicit resource budgets when configured
+	// A budget is checked only against a measurement the observation carries.
+	// A requested measurement that is absent (peak RSS on a platform that does
+	// not report it) leaves the budget unmeasured: it is not credited as within
+	// budget, and a breach of another budget still counts.
 	budgetBreached := false
+	budgetUnmeasured := false
 	if pc.Budgets != nil {
 		*hasContainment = true
 		if pc.Budgets.MaxWallMs > 0 && wallExceeded(obs.DurationNs, pc.Budgets.MaxWallMs) {
@@ -502,10 +507,15 @@ func evaluateSingleCase(
 			report.Containment.TimeoutExceeded++
 			addFinding("containment", pc.CaseID, subj.Name, "wall_budget_exceeded", fmt.Sprintf("duration %d ns exceeded budget %d ms", obs.DurationNs, pc.Budgets.MaxWallMs))
 		}
-		if pc.Budgets.MaxRSSBytes > 0 && obs.PeakRSSBytes > pc.Budgets.MaxRSSBytes {
-			budgetBreached = true
-			report.Containment.AmplificationExceeded++
-			addFinding("containment", pc.CaseID, subj.Name, "rss_budget_exceeded", fmt.Sprintf("peak_rss_bytes %d exceeded budget %d", obs.PeakRSSBytes, pc.Budgets.MaxRSSBytes))
+		if pc.Budgets.MaxRSSBytes > 0 {
+			switch {
+			case obs.PeakRSSBytes == nil:
+				budgetUnmeasured = true
+			case *obs.PeakRSSBytes > pc.Budgets.MaxRSSBytes:
+				budgetBreached = true
+				report.Containment.AmplificationExceeded++
+				addFinding("containment", pc.CaseID, subj.Name, "rss_budget_exceeded", fmt.Sprintf("peak_rss_bytes %d exceeded budget %d", *obs.PeakRSSBytes, pc.Budgets.MaxRSSBytes))
+			}
 		}
 		if pc.Budgets.MaxOutputBytes > 0 && obs.OutputBytes > pc.Budgets.MaxOutputBytes {
 			budgetBreached = true
@@ -530,7 +540,11 @@ func evaluateSingleCase(
 	if (pc.Axis == "containment" || pc.Budgets != nil) && (obs.Status == "refused_bounded" || obs.Status == "error") {
 		report.Containment.RefusedBounded++
 	}
-	if pc.Budgets != nil {
+	switch {
+	case pc.Budgets == nil:
+	case budgetUnmeasured:
+		report.Containment.BudgetUnmeasured++
+	default:
 		report.Containment.WithinBudget++
 	}
 
@@ -667,6 +681,8 @@ func updateAxisVerdicts(report *model.VerificationReport, hasContainment bool) {
 	// refused_bounded only when a bounded refusal was observed, within_budget
 	// only when observations were checked against a budget without a breach,
 	// and inconclusive when containment was in scope but nothing was observed.
+	// A budget left unmeasured makes the verdict inconclusive unless a failure
+	// outranks it: a positive verdict needs evidence for every budget checked.
 	switch {
 	case report.Containment.OOMKilled > 0:
 		report.Containment.Verdict = "oom_killed"
@@ -678,6 +694,8 @@ func updateAxisVerdicts(report *model.VerificationReport, hasContainment bool) {
 		report.Containment.Verdict = "timeout_exceeded"
 	case report.Containment.AmplificationExceeded > 0:
 		report.Containment.Verdict = "amplification_exceeded"
+	case report.Containment.BudgetUnmeasured > 0:
+		report.Containment.Verdict = "inconclusive"
 	case report.Containment.RefusedBounded > 0:
 		report.Containment.Verdict = "refused_bounded"
 	case report.Containment.WithinBudget > 0:
@@ -714,8 +732,9 @@ func computeSubjectTelemetry(subj model.SubjectMetadata, obsList []model.Observa
 		t.TotalInputBytes += obs.InputBytes
 		t.TotalDurationNs += obs.DurationNs
 		durations = append(durations, obs.DurationNs)
-		if obs.PeakRSSBytes > t.PeakRSSBytes {
-			t.PeakRSSBytes = obs.PeakRSSBytes
+		if obs.PeakRSSBytes != nil && (t.PeakRSSBytes == nil || *obs.PeakRSSBytes > *t.PeakRSSBytes) {
+			v := *obs.PeakRSSBytes
+			t.PeakRSSBytes = &v
 		}
 		ratio := amplificationRatio(obs.InputBytes, obs.OutputBytes)
 		if ratio > t.MaxAmplificationRatio {

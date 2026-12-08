@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -383,9 +384,9 @@ func TestJSHostBrowserThroughContainment(t *testing.T) {
 				t.Fatal(err)
 			}
 			if obs.Status != "ok" || obs.CanonicalValue != `{"a":2,"b":1}` {
-				t.Fatalf("status %q canonical %q (exit %d, signal %q, peak RSS %d)", obs.Status, obs.CanonicalValue, obs.ExitCode, obs.Signal, obs.PeakRSSBytes)
+				t.Fatalf("status %q canonical %q (exit %d, signal %q, peak RSS %v)", obs.Status, obs.CanonicalValue, obs.ExitCode, obs.Signal, fmtRSS(obs.PeakRSSBytes))
 			}
-			t.Logf("peak RSS %d bytes, duration %d ns", obs.PeakRSSBytes, obs.DurationNs)
+			t.Logf("peak RSS %s bytes, duration %d ns", fmtRSS(obs.PeakRSSBytes), obs.DurationNs)
 		})
 	}
 }
@@ -434,4 +435,11 @@ func TestJSHostWorkerdThroughContainment(t *testing.T) {
 	if obs.Status != "ok" || obs.CanonicalValue != `{"a":2,"b":1}` {
 		t.Fatalf("status %q canonical %q (exit %d, signal %q)", obs.Status, obs.CanonicalValue, obs.ExitCode, obs.Signal)
 	}
+}
+
+func fmtRSS(v *int64) string {
+	if v == nil {
+		return "unmeasured"
+	}
+	return strconv.FormatInt(*v, 10)
 }

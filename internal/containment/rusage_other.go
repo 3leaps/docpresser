@@ -15,6 +15,8 @@ func killProcessGroup(cmd *exec.Cmd) {
 	}
 }
 
-func extractProcessTelemetry(_ *os.ProcessState) (peakRSSBytes int64, signalName string) {
-	return 0, ""
+// extractProcessTelemetry reports no peak RSS: this platform's process state
+// does not carry it, so it is unmeasured rather than zero.
+func extractProcessTelemetry(_ *os.ProcessState) (peakRSSBytes int64, measured bool, signalName string) {
+	return 0, false, ""
 }

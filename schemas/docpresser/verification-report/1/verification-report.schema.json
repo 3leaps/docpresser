@@ -100,7 +100,8 @@
         "protocol_error",
         "timeout_exceeded",
         "amplification_exceeded",
-        "within_budget"
+        "within_budget",
+        "budget_unmeasured"
       ],
       "properties": {
         "verdict": {
@@ -142,6 +143,10 @@
           "minimum": 0
         },
         "within_budget": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "budget_unmeasured": {
           "type": "integer",
           "minimum": 0
         }
@@ -269,8 +274,12 @@
             "minimum": 0
           },
           "peak_rss_bytes": {
-            "type": "integer",
-            "minimum": 0
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Largest measured peak RSS across the subject's observations, or null when none was measured."
           },
           "max_amplification_ratio": {
             "type": "number",

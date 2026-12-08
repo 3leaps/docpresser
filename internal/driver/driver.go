@@ -277,7 +277,7 @@ func (c *Client) ExecuteCase(ctx context.Context, pc model.PackCase, inputBytes 
 		InputSHA256:  pc.InputSHA256,
 		InputBytes:   pc.InputBytes,
 		DurationNs:   res.DurationNs,
-		PeakRSSBytes: res.PeakRSSBytes,
+		PeakRSSBytes: peakRSS(res),
 		ExitCode:     res.ExitCode,
 		Signal:       res.Signal,
 	}
@@ -426,4 +426,14 @@ func hashFileInto(h hash.Hash, path string) bool {
 		return false
 	}
 	return true
+}
+
+// peakRSS returns the measured peak RSS, or nil when the platform did not
+// report one. An unmeasured value is never recorded as zero.
+func peakRSS(res *containment.Result) *int64 {
+	if !res.PeakRSSMeasured {
+		return nil
+	}
+	v := res.PeakRSSBytes
+	return &v
 }

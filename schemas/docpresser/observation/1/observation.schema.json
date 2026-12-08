@@ -112,8 +112,12 @@
       "minimum": 0
     },
     "peak_rss_bytes": {
-      "type": "integer",
-      "minimum": 0
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Peak resident set size of the subject process in bytes, or null when the platform did not report it."
     },
     "exit_code": {
       "type": "integer"

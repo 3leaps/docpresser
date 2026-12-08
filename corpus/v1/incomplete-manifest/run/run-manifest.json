@@ -8,7 +8,7 @@
   "run_id": "specimen-incomplete-manifest",
   "profile": "smoke",
   "pack": {
-    "sha256": "f2c19d824124c3f2593b8a1caf7dc2a1f36f442b8c2076be1e1af713e9846a5a",
+    "sha256": "c651e095e9002b4fafe69ce8540bc3ac8693ecdf01741c54173e8fbde86959f3",
     "contract": {
       "id": "docpresser.pack/1",
       "sha256": "c72d604146a61e68dd0522c12cfeec7541258d44fce95644de008a1488023cf5"
@@ -19,7 +19,7 @@
     "count": 1,
     "contract": {
       "id": "docpresser.observation/1",
-      "sha256": "71f4719ca60f862804e1ee2fb6d0252d7ef4ac69ab47483b1b097748aaeabae3"
+      "sha256": "2bae93f8b2880c13f0ebcd39b5b9ac8512573a35060940dcc82c62610268ab3b"
     }
   },
   "driver_protocol": "docpresser-driver/v0",

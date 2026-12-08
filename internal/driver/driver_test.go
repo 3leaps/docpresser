@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/3leaps/docpresser/internal/containment"
 	"github.com/3leaps/docpresser/internal/model"
 )
 
@@ -172,15 +173,30 @@ func TestFaultDriverAllSixModes(t *testing.T) {
 			if obs.Status != tc.wantStatus {
 				t.Fatalf("mode %s: Status = %q, want %q (obs=%+v)", tc.mode, obs.Status, tc.wantStatus, obs)
 			}
-			if tc.mode == "rss_spike" && obs.PeakRSSBytes <= pc.Budgets.MaxRSSBytes {
-				t.Fatalf("mode rss_spike: PeakRSSBytes = %d, want > %d", obs.PeakRSSBytes, pc.Budgets.MaxRSSBytes)
+			if obs.PeakRSSBytes == nil {
+				t.Fatalf("mode %s: PeakRSSBytes not measured; this platform reports rusage", tc.mode)
 			}
-			if tc.mode != "rss_spike" && tc.mode != "memory_spike" && obs.PeakRSSBytes > pc.Budgets.MaxRSSBytes {
-				t.Fatalf("mode %s: PeakRSSBytes = %d exceeds %d", tc.mode, obs.PeakRSSBytes, pc.Budgets.MaxRSSBytes)
+			if tc.mode == "rss_spike" && *obs.PeakRSSBytes <= pc.Budgets.MaxRSSBytes {
+				t.Fatalf("mode rss_spike: PeakRSSBytes = %d, want > %d", *obs.PeakRSSBytes, pc.Budgets.MaxRSSBytes)
+			}
+			if tc.mode != "rss_spike" && tc.mode != "memory_spike" && *obs.PeakRSSBytes > pc.Budgets.MaxRSSBytes {
+				t.Fatalf("mode %s: PeakRSSBytes = %d exceeds %d", tc.mode, *obs.PeakRSSBytes, pc.Budgets.MaxRSSBytes)
 			}
 			if tc.wantCode != "" && obs.ErrorCode != tc.wantCode {
 				t.Fatalf("mode %s: ErrorCode = %q, want %q", tc.mode, obs.ErrorCode, tc.wantCode)
 			}
 		})
+	}
+}
+
+func TestPeakRSSRecordsOnlyMeasurements(t *testing.T) {
+	if got := peakRSS(&containment.Result{PeakRSSBytes: 0, PeakRSSMeasured: false}); got != nil {
+		t.Fatalf("unmeasured: %d, want nil", *got)
+	}
+	if got := peakRSS(&containment.Result{PeakRSSBytes: 0, PeakRSSMeasured: true}); got == nil || *got != 0 {
+		t.Fatalf("measured zero: %v, want 0", got)
+	}
+	if got := peakRSS(&containment.Result{PeakRSSBytes: 4096, PeakRSSMeasured: true}); got == nil || *got != 4096 {
+		t.Fatalf("measured: %v, want 4096", got)
 	}
 }

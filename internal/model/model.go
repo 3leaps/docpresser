@@ -97,7 +97,7 @@ type Observation struct {
 	DurationNs     int64    `json:"duration_ns"`
 	ParseNs        int64    `json:"parse_ns,omitempty"`
 	EmitNs         int64    `json:"emit_ns,omitempty"`
-	PeakRSSBytes   int64    `json:"peak_rss_bytes"`
+	PeakRSSBytes   *int64   `json:"peak_rss_bytes"` // nil: not measured
 	ExitCode       int      `json:"exit_code"`
 	HazardsFound   []string `json:"hazards_found,omitempty"`
 }
@@ -211,6 +211,7 @@ type ContainmentSummary struct {
 	TimeoutExceeded       int    `json:"timeout_exceeded"`
 	AmplificationExceeded int    `json:"amplification_exceeded"`
 	WithinBudget          int    `json:"within_budget"`
+	BudgetUnmeasured      int    `json:"budget_unmeasured"`
 }
 
 // MigrationSummary summarizes Axis 3 (Cross-Edition Migration Divergence).
@@ -241,7 +242,7 @@ type SubjectTelemetry struct {
 	P50Ns                 int64   `json:"p50_ns"`
 	P95Ns                 int64   `json:"p95_ns"`
 	P99Ns                 int64   `json:"p99_ns"`
-	PeakRSSBytes          int64   `json:"peak_rss_bytes"`
+	PeakRSSBytes          *int64  `json:"peak_rss_bytes"` // nil: no observation measured it
 	MaxAmplificationRatio float64 `json:"max_amplification_ratio"`
 }
 

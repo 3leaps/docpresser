@@ -206,17 +206,24 @@ The independent oracle evaluates retained evidence across four distinct axes:
    most severe outcome observed, in this order: `oom_killed`, `crash_signal`,
    `protocol_error` (malformed driver output), `timeout_exceeded`,
    `amplification_exceeded` (peak RSS, output or output/input ratio over its
-   budget, or a containment case accepted without refusal), `refused_bounded`
-   (a clean refusal was observed), `within_budget` (observations were checked
-   against a budget and none breached it), `inconclusive` (containment was in
-   scope but none of these was observed, for example every answer
-   `unsupported`), or `not_applicable`.
+   budget, or a containment case accepted without refusal), `inconclusive`
+   when a budget went unmeasured (below), `refused_bounded` (a clean refusal
+   was observed), `within_budget` (observations were checked against a budget
+   and none breached it), `inconclusive` (containment was in scope but none of
+   these was observed, for example every answer `unsupported`), or
+   `not_applicable`. A budget is checked only against a measurement the
+   observation carries. An observation records `peak_rss_bytes: null` when the
+   platform does not report peak RSS; an RSS budget on that observation is
+   counted as `budget_unmeasured` instead of `within_budget`, and any
+   unmeasured budget makes the verdict `inconclusive` unless a more severe
+   outcome was observed. A breach of another budget still counts.
 3. **`migration_divergence`:** compares a target engine profile against a named
    incumbent baseline on dialect-sensitive inputs (for example YAML 1.2.2 Core
    versus `libyaml` YAML 1.1 scalars and `<<` merge keys), emitting categorized
    migration findings rather than pass/fail verdicts.
 4. **`telemetry`:** reports input sizes, throughput (`MiB/s`, `docs/s`),
-   `p50`/`p95`/`p99` latency, `peak_rss_bytes`, and `peak_rss_bytes / input_bytes`
+   `p50`/`p95`/`p99` latency, the largest measured `peak_rss_bytes` (`null`
+   when no observation measured it), and `output_bytes / input_bytes`
    amplification alongside recorded host CPU/OS, binary SHA-256, library version,
    and toolchain metadata.
 
