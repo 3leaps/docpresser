@@ -231,6 +231,18 @@ func TestExecuteCaseRefusesChangedInput(t *testing.T) {
 	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
 		t.Fatalf("the subject ran on changed input (stat err %v)", err)
 	}
+	// The case's own bytes are sent: the subject runs (its empty reply is a
+	// protocol error, not a refusal to execute).
+	obs, err := client.ExecuteCase(context.Background(), pc, orig)
+	if err != nil {
+		t.Fatalf("the case input was refused: %v", err)
+	}
+	if _, statErr := os.Stat(sentinel); statErr != nil {
+		t.Fatalf("the subject did not run on the case input: %v (status %q)", statErr, obs.Status)
+	}
+	if obs.InputSHA256 != pc.InputSHA256 || obs.InputBytes != pc.InputBytes {
+		t.Fatalf("observation input %s/%d, want %s/%d", obs.InputSHA256, obs.InputBytes, pc.InputSHA256, pc.InputBytes)
+	}
 }
 
 func TestResponseOutputBytes(t *testing.T) {
