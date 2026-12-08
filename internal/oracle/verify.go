@@ -518,20 +518,21 @@ func evaluateSingleCase(
 				addFinding("containment", pc.CaseID, subj.Name, "rss_budget_exceeded", fmt.Sprintf("peak_rss_bytes %d exceeded budget %d", *obs.PeakRSSBytes, pc.Budgets.MaxRSSBytes))
 			}
 		}
+		outBytes := outputSize(obs)
 		if pc.Budgets.MaxOutputBytes > 0 {
 			switch {
-			case obs.OutputBytes == nil:
+			case outBytes == nil:
 				budgetUnmeasured = true
-			case *obs.OutputBytes > pc.Budgets.MaxOutputBytes:
+			case *outBytes > pc.Budgets.MaxOutputBytes:
 				budgetBreached = true
 				report.Containment.AmplificationExceeded++
-				addFinding("containment", pc.CaseID, subj.Name, "output_budget_exceeded", fmt.Sprintf("output_bytes %d exceeded budget %d", *obs.OutputBytes, pc.Budgets.MaxOutputBytes))
+				addFinding("containment", pc.CaseID, subj.Name, "output_budget_exceeded", fmt.Sprintf("output_bytes %d exceeded budget %d", *outBytes, pc.Budgets.MaxOutputBytes))
 			}
 		}
 		if pc.Budgets.MaxAmplificationRatio > 0 {
-			if obs.OutputBytes == nil {
+			if outBytes == nil {
 				budgetUnmeasured = true
-			} else if ratio := amplificationRatio(obs.InputBytes, *obs.OutputBytes); ratio > pc.Budgets.MaxAmplificationRatio {
+			} else if ratio := amplificationRatio(obs.InputBytes, *outBytes); ratio > pc.Budgets.MaxAmplificationRatio {
 				budgetBreached = true
 				report.Containment.AmplificationExceeded++
 				addFinding("containment", pc.CaseID, subj.Name, "amplification_budget_exceeded", fmt.Sprintf("amplification ratio %.2f exceeded budget %.2f", ratio, pc.Budgets.MaxAmplificationRatio))
@@ -743,8 +744,8 @@ func computeSubjectTelemetry(subj model.SubjectMetadata, obsList []model.Observa
 			v := *obs.PeakRSSBytes
 			t.PeakRSSBytes = &v
 		}
-		if obs.OutputBytes != nil {
-			ratio := amplificationRatio(obs.InputBytes, *obs.OutputBytes)
+		if outBytes := outputSize(obs); outBytes != nil {
+			ratio := amplificationRatio(obs.InputBytes, *outBytes)
 			if t.MaxAmplificationRatio == nil || ratio > *t.MaxAmplificationRatio {
 				t.MaxAmplificationRatio = &ratio
 			}
@@ -872,4 +873,16 @@ func readRegularFile(root *os.Root, relPath string) ([]byte, error) {
 func sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// outputSize is the output size an observation establishes. A retained
+// canonical value is output the subject returned, so its length is a lower
+// bound: a smaller or absent output_bytes never hides it. Without a retained
+// value the recorded output_bytes stands, and nil stays unmeasured.
+func outputSize(obs model.Observation) *int64 {
+	retained := int64(len(obs.CanonicalValue))
+	if obs.CanonicalValue == "" || (obs.OutputBytes != nil && *obs.OutputBytes >= retained) {
+		return obs.OutputBytes
+	}
+	return &retained
 }

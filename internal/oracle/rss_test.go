@@ -69,6 +69,14 @@ func TestTelemetryAmplificationIgnoresUnmeasured(t *testing.T) {
 	if got := computeSubjectTelemetry(subj, []model.Observation{o(int64Ptr(0))}).MaxAmplificationRatio; got == nil || *got != 0 {
 		t.Fatalf("measured zero output: ratio %v, want 0", got)
 	}
+	retained := model.Observation{InputBytes: 4, DurationNs: 1000, OutputBytes: int64Ptr(0), CanonicalValue: strings.Repeat("v", 20)}
+	if got := computeSubjectTelemetry(subj, []model.Observation{retained}).MaxAmplificationRatio; got == nil || *got != 5 {
+		t.Fatalf("retained value of 20 over input 4 with output_bytes 0: ratio %v, want 5", got)
+	}
+	retained.OutputBytes = nil
+	if got := computeSubjectTelemetry(subj, []model.Observation{retained}).MaxAmplificationRatio; got == nil || *got != 5 {
+		t.Fatalf("retained value of 20 over input 4 with output_bytes null: ratio %v, want 5", got)
+	}
 	report := model.VerificationReport{Telemetry: []model.SubjectTelemetry{{Subject: "a", Role: "target"}}}
 	if md := SummarizeMarkdown(report); !strings.Contains(md, "| n/a | n/a |") {
 		t.Errorf("summary does not show both unmeasured cells:\n%s", md)

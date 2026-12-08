@@ -342,6 +342,14 @@ func (c *Client) ExecuteCase(ctx context.Context, pc model.PackCase, inputBytes 
 		return obs, nil
 	}
 
+	if resp.OutputBytes != nil && *resp.OutputBytes < int64(len(resp.CanonicalValue)) {
+		// The canonical value is output the driver returned; a smaller
+		// reported size contradicts it.
+		obs.Status = "protocol_error"
+		obs.ErrorCode = "output_bytes_below_value"
+		return obs, nil
+	}
+
 	obs.Status = resp.Status
 	obs.CanonicalValue = resp.CanonicalValue
 	obs.OutputSHA256 = resp.OutputSHA256

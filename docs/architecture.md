@@ -214,7 +214,9 @@ The independent oracle evaluates retained evidence across four distinct axes:
    `not_applicable`. A budget is checked only against a measurement the
    observation carries. An observation records `peak_rss_bytes: null` when the
    platform does not report peak RSS, and `output_bytes: null` when an
-   accepted answer established no output size; an RSS, output or
+   accepted answer established no output size. A retained `canonical_value`
+   is output the subject returned, so its length is the least output size
+   whatever `output_bytes` says. An RSS, output or
    amplification budget without its measurement is counted as
    `budget_unmeasured` instead of `within_budget`, and any
    unmeasured budget makes the verdict `inconclusive` unless a more severe

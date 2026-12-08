@@ -211,10 +211,9 @@ func TestPeakRSSRecordsOnlyMeasurements(t *testing.T) {
 // for other bytes.
 func TestExecuteCaseRefusesChangedInput(t *testing.T) {
 	sentinel := filepath.Join(t.TempDir(), "ran")
-	client := &Client{Name: "probe", Role: "target", Command: "/bin/sh", Args: []string{"-c", "touch " + sentinel}}
-	if runtime.GOOS == "windows" {
-		client.Command, client.Args = "cmd.exe", []string{"/c", "type nul > " + sentinel}
-	}
+	// The subject is this test binary re-run as a probe that creates the
+	// sentinel; the path is an argument, never shell text.
+	client := &Client{Name: "probe", Role: "target", Command: os.Args[0], Args: []string{"-test.run=^TestProbeSubjectProcess$", "--", probeSentinelFlag, sentinel}}
 	orig := []byte(`{"a":1}`)
 	sum := sha256.Sum256(orig)
 	pc := model.PackCase{CaseID: "c1", Operation: "load_value", InputSHA256: hex.EncodeToString(sum[:]), InputBytes: int64(len(orig))}
@@ -264,6 +263,64 @@ func TestResponseOutputBytes(t *testing.T) {
 		got := responseOutputBytes(tc.resp)
 		if (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
 			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+const (
+	probeSentinelFlag = "--docpresser-probe-sentinel"
+	probeReplyFlag    = "--docpresser-probe-reply"
+)
+
+// TestProbeSubjectProcess is not a test: run as a subject by
+// TestExecuteCaseRefusesChangedInput, it creates the file named after
+// probeSentinelFlag and exits. Run normally it does nothing.
+func TestProbeSubjectProcess(t *testing.T) {
+	args := os.Args
+	for i, a := range args {
+		if a == probeReplyFlag && i+1 < len(args) {
+			_, _ = os.Stdout.WriteString(args[i+1] + "\n")
+			os.Exit(0)
+		}
+		if a == probeSentinelFlag && i+1 < len(args) {
+			if err := os.WriteFile(args[i+1], nil, 0o600); err != nil {
+				os.Exit(3)
+			}
+			os.Exit(0)
+		}
+	}
+}
+
+// TestRetainedOutputBoundsTheReportedSize checks that a driver cannot report
+// fewer output bytes than the canonical value it returned.
+func TestRetainedOutputBoundsTheReportedSize(t *testing.T) {
+	in := []byte(`{"a":1}`)
+	sum := sha256.Sum256(in)
+	pc := model.PackCase{CaseID: "c1", Operation: "load_value", InputSHA256: hex.EncodeToString(sum[:]), InputBytes: int64(len(in))}
+	value := strings.Repeat("v", 20)
+	for name, tc := range map[string]struct {
+		size     string
+		status   string
+		code     string
+		outBytes int64
+	}{
+		"below the value": {`,"output_bytes":19`, "protocol_error", "output_bytes_below_value", -1},
+		"zero":            {`,"output_bytes":0`, "protocol_error", "output_bytes_below_value", -1},
+		"equal":           {`,"output_bytes":20`, "ok", "", 20},
+		"above the value": {`,"output_bytes":64`, "ok", "", 64},
+		"omitted":         {``, "ok", "", 20},
+	} {
+		reply := fmt.Sprintf(`{"version":%q,"case_id":"c1","status":"ok","canonical_value":%q%s}`, ProtocolVersion, value, tc.size)
+		client := &Client{Name: "probe", Role: "target", Command: os.Args[0], Args: []string{"-test.run=^TestProbeSubjectProcess$", "--", probeReplyFlag, reply}}
+		obs, err := client.ExecuteCase(context.Background(), pc, in)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if obs.Status != tc.status || obs.ErrorCode != tc.code {
+			t.Errorf("%s: status %q code %q, want %q %q", name, obs.Status, obs.ErrorCode, tc.status, tc.code)
+		}
+		if tc.outBytes >= 0 && (obs.OutputBytes == nil || *obs.OutputBytes != tc.outBytes) {
+			t.Errorf("%s: output_bytes %v, want %d", name, obs.OutputBytes, tc.outBytes)
 		}
 	}
 }
