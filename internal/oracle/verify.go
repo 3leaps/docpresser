@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/big"
 	"os"
 	"sort"
 	"strings"
@@ -748,14 +749,17 @@ func computeSubjectTelemetry(subj model.SubjectMetadata, obsList []model.Observa
 			v := *obs.PeakRSSBytes
 			t.PeakRSSBytes = &v
 		}
-		if outBytes, exact, known := outputSize(obs); known {
+		outBytes, exact, known := outputSize(obs)
+		switch {
+		case exact:
 			ratio := amplificationRatio(obs.InputBytes, outBytes)
-			dst := &t.MaxAmplificationRatioLowerBound
-			if exact {
-				dst = &t.MaxAmplificationRatio
+			if t.MaxAmplificationRatio == nil || ratio > *t.MaxAmplificationRatio {
+				t.MaxAmplificationRatio = &ratio
 			}
-			if *dst == nil || ratio > **dst {
-				*dst = &ratio
+		case known:
+			bound := amplificationLowerBound(obs.InputBytes, outBytes)
+			if t.MaxAmplificationRatioLowerBound == nil || bound > *t.MaxAmplificationRatioLowerBound {
+				t.MaxAmplificationRatioLowerBound = &bound
 			}
 		}
 	}
@@ -770,13 +774,59 @@ func computeSubjectTelemetry(subj model.SubjectMetadata, obsList []model.Observa
 		mib := float64(t.TotalInputBytes) / (1024.0 * 1024.0)
 		t.ThroughputMiBPerS = roundMetric(mib / seconds)
 	}
-	for _, v := range []**float64{&t.MaxAmplificationRatio, &t.MaxAmplificationRatioLowerBound} {
-		if *v != nil {
-			r := roundMetric(**v)
-			*v = &r
-		}
+	if t.MaxAmplificationRatio != nil {
+		r := roundMetric(*t.MaxAmplificationRatio)
+		t.MaxAmplificationRatio = &r
 	}
 	return t
+}
+
+// amplificationLowerBound is the amplification ratio for an output size known
+// only as a lower bound, rounded down to three decimal places, so that the
+// reported bound never exceeds the actual ratio. The truncation is exact
+// (output*1000/input in integers). The nearest float64 to that value, and the
+// decimal text the report JSON and the summary print for it, can still lie
+// above the actual ratio for very large sizes, so the result steps down to
+// the next smaller float until the float and both renderings are at most the
+// actual ratio.
+func amplificationLowerBound(inputBytes, outputBytes int64) float64 {
+	denom := inputBytes
+	if denom <= 0 {
+		denom = 1
+	}
+	actual := new(big.Rat).SetFrac(big.NewInt(outputBytes), big.NewInt(denom))
+	q := new(big.Int).Mul(big.NewInt(outputBytes), big.NewInt(1000))
+	q.Quo(q, big.NewInt(denom))
+	bound, _ := new(big.Rat).SetFrac(q, big.NewInt(1000)).Float64()
+	// The nearest float is within half a unit of the truncated value, so a
+	// few steps suffice; the cap only keeps the loop total.
+	for step := 0; bound > 0 && !renderedAtMost(bound, actual); step++ {
+		if step == 64 {
+			return 0
+		}
+		bound = math.Nextafter(bound, 0)
+	}
+	return bound
+}
+
+// renderedAtMost reports whether v, its JSON encoding and its summary cell
+// all denote a value no greater than limit.
+func renderedAtMost(v float64, limit *big.Rat) bool {
+	exact := new(big.Rat)
+	if exact.SetFloat64(v) == nil || exact.Cmp(limit) > 0 {
+		return false
+	}
+	encoded, err := json.Marshal(v)
+	if err != nil {
+		return false
+	}
+	for _, text := range []string{string(encoded), ratioCell(&v)} {
+		r, ok := new(big.Rat).SetString(text)
+		if !ok || r.Cmp(limit) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func percentile(sorted []int64, q float64) int64 {

@@ -233,8 +233,9 @@ The independent oracle evaluates retained evidence across four distinct axes:
    when no observation measured it), and the largest amplification ratio,
    `output_bytes / input_bytes`, over exact output sizes (`null` likewise).
    `max_amplification_ratio_lower_bound` is the largest ratio among
-   observations whose output size is only a lower bound, and is never merged
-   into the exact figure. Both appear alongside recorded host
+   observations whose output size is only a lower bound, rounded down to
+   three decimal places so it never exceeds an actual ratio, and is never
+   merged into the exact figure. Both appear alongside recorded host
    CPU/OS, binary SHA-256, library version,
    and toolchain metadata.
 

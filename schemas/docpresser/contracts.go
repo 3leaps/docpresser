@@ -28,7 +28,7 @@ const (
 	comparatorV1SHA256         = "a86fd7ef1c86ed880e80c5ed193e5707325ea372ab3e0d615d6c8be2067202bf"
 	observationV1SHA256        = "55543c37af100b069840c2130fc30a29b08f604bf628710feba65a484a607d05"
 	runManifestV1SHA256        = "240913106cca31fdd3187331a41f5cff811599499adf30d775c4f8253504a0b1"
-	verificationReportV1SHA256 = "a899d7f1b79dbbad7e8c237cf95c8072025e99c2b3706fd96a02cd02a3193ba6"
+	verificationReportV1SHA256 = "b5c8adc9b9be2c6c5e81bc2e0cde6dbeabca7820cb478029921df862819b2395"
 )
 
 // Digests of the normative semantic vectors (schemas/docpresser/semantics)

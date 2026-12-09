@@ -296,7 +296,7 @@
               "null"
             ],
             "minimum": 0,
-            "description": "Largest output/input ratio across the subject's observations whose output size is known only as a lower bound (a retained canonical value with output_bytes null or smaller than it), or null when there were none. Each such observation's actual ratio is at least its bound."
+            "description": "Largest output/input ratio across the subject's observations whose output size is known only as a lower bound (a retained canonical value with output_bytes null or smaller than it), rounded down to three decimal places, or null when there were none. Each such observation's actual ratio is at least its bound."
           }
         }
       }
