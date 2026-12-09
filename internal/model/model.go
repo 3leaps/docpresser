@@ -243,7 +243,10 @@ type SubjectTelemetry struct {
 	P95Ns                 int64    `json:"p95_ns"`
 	P99Ns                 int64    `json:"p99_ns"`
 	PeakRSSBytes          *int64   `json:"peak_rss_bytes"`          // nil: no observation measured it
-	MaxAmplificationRatio *float64 `json:"max_amplification_ratio"` // nil: no observation measured output
+	MaxAmplificationRatio *float64 `json:"max_amplification_ratio"` // nil: no observation measured output exactly
+	// MaxAmplificationRatioLowerBound is the largest ratio among observations
+	// whose output size is known only as a lower bound; nil when there were none.
+	MaxAmplificationRatioLowerBound *float64 `json:"max_amplification_ratio_lower_bound"`
 }
 
 // Finding represents a specific verification failure or discrepancy.

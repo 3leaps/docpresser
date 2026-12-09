@@ -8,7 +8,7 @@
   "run_id": "specimen-migration-divergence",
   "profile": "smoke",
   "pack": {
-    "sha256": "a7c77122997613ace1af889f114f030815711da149f949659be798a4fff69009",
+    "sha256": "c52ebaca9817c33fd1b1e835db091dbb15abe798374788b6c587aecdaf29353d",
     "contract": {
       "id": "docpresser.pack/1",
       "sha256": "c72d604146a61e68dd0522c12cfeec7541258d44fce95644de008a1488023cf5"

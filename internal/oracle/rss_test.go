@@ -1,6 +1,7 @@
 package oracle
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -69,16 +70,52 @@ func TestTelemetryAmplificationIgnoresUnmeasured(t *testing.T) {
 	if got := computeSubjectTelemetry(subj, []model.Observation{o(int64Ptr(0))}).MaxAmplificationRatio; got == nil || *got != 0 {
 		t.Fatalf("measured zero output: ratio %v, want 0", got)
 	}
-	retained := model.Observation{InputBytes: 4, DurationNs: 1000, OutputBytes: int64Ptr(0), CanonicalValue: strings.Repeat("v", 20)}
-	if got := computeSubjectTelemetry(subj, []model.Observation{retained}).MaxAmplificationRatio; got == nil || *got != 5 {
-		t.Fatalf("retained value of 20 over input 4 with output_bytes 0: ratio %v, want 5", got)
-	}
-	retained.OutputBytes = nil
-	if got := computeSubjectTelemetry(subj, []model.Observation{retained}).MaxAmplificationRatio; got == nil || *got != 5 {
-		t.Fatalf("retained value of 20 over input 4 with output_bytes null: ratio %v, want 5", got)
+	retained := model.Observation{InputBytes: 4, DurationNs: 1000, CanonicalValue: strings.Repeat("v", 20)}
+	exact := model.Observation{InputBytes: 4, DurationNs: 1000, OutputBytes: int64Ptr(8)}
+	for name, tc := range map[string]struct {
+		obs          []model.Observation
+		exact, bound *float64
+	}{
+		"retained, output_bytes null": {obs: []model.Observation{withOutput(retained, nil)}, bound: float64Ptr(5)},
+		"retained, output_bytes 0":    {obs: []model.Observation{withOutput(retained, int64Ptr(0))}, bound: float64Ptr(5)},
+		"retained, output_bytes 19":   {obs: []model.Observation{withOutput(retained, int64Ptr(19))}, bound: float64Ptr(5)},
+		"retained, output_bytes 20":   {obs: []model.Observation{withOutput(retained, int64Ptr(20))}, exact: float64Ptr(5)},
+		"retained, output_bytes 64":   {obs: []model.Observation{withOutput(retained, int64Ptr(64))}, exact: float64Ptr(16)},
+		"bound above exact":           {obs: []model.Observation{exact, withOutput(retained, nil)}, exact: float64Ptr(2), bound: float64Ptr(5)},
+		"bound below exact":           {obs: []model.Observation{withOutput(retained, nil), withOutput(exact, int64Ptr(40))}, exact: float64Ptr(10), bound: float64Ptr(5)},
+		"unmeasured beside a bound":   {obs: []model.Observation{o(nil), withOutput(retained, nil)}, bound: float64Ptr(5)},
+		"rounded bound and exact":     {obs: []model.Observation{{InputBytes: 3, CanonicalValue: strings.Repeat("v", 20)}, {InputBytes: 3, OutputBytes: int64Ptr(10)}}, exact: float64Ptr(3.333), bound: float64Ptr(6.667)},
+	} {
+		got := computeSubjectTelemetry(subj, tc.obs)
+		if !sameRatio(got.MaxAmplificationRatio, tc.exact) || !sameRatio(got.MaxAmplificationRatioLowerBound, tc.bound) {
+			t.Errorf("%s: ratio %v, lower bound %v; want %v, %v", name, ratioString(got.MaxAmplificationRatio), ratioString(got.MaxAmplificationRatioLowerBound), ratioString(tc.exact), ratioString(tc.bound))
+		}
 	}
 	report := model.VerificationReport{Telemetry: []model.SubjectTelemetry{{Subject: "a", Role: "target"}}}
-	if md := SummarizeMarkdown(report); !strings.Contains(md, "| n/a | n/a |") {
-		t.Errorf("summary does not show both unmeasured cells:\n%s", md)
+	if md := SummarizeMarkdown(report); !strings.Contains(md, "| n/a | n/a | n/a |") {
+		t.Errorf("summary does not show the three unmeasured cells:\n%s", md)
 	}
+	report.Telemetry[0].MaxAmplificationRatio = float64Ptr(2)
+	report.Telemetry[0].MaxAmplificationRatioLowerBound = float64Ptr(5)
+	if md := SummarizeMarkdown(report); !strings.Contains(md, "| 2.000 | 5.000 |") {
+		t.Errorf("summary does not show the exact ratio and its lower bound apart:\n%s", md)
+	}
+}
+
+func withOutput(obs model.Observation, out *int64) model.Observation {
+	obs.OutputBytes = out
+	return obs
+}
+
+func float64Ptr(v float64) *float64 { return &v }
+
+func sameRatio(a, b *float64) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+}
+
+func ratioString(v *float64) string {
+	if v == nil {
+		return "nil"
+	}
+	return fmt.Sprint(*v)
 }

@@ -73,13 +73,14 @@ func SummarizeMarkdown(r model.VerificationReport) string {
 	if len(r.Telemetry) == 0 {
 		b.WriteString("_No subject telemetry recorded._\n\n")
 	} else {
-		b.WriteString("| Subject | Role | Cases | Throughput (MiB/s) | Docs/s | p50 (ns) | p95 (ns) | p99 (ns) | Peak RSS (B) | Max Amp Ratio |\n")
-		b.WriteString("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+		b.WriteString("| Subject | Role | Cases | Throughput (MiB/s) | Docs/s | p50 (ns) | p95 (ns) | p99 (ns) | Peak RSS (B) | Max Amp Ratio | Max Amp Ratio Lower Bound |\n")
+		b.WriteString("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 		for _, t := range r.Telemetry {
 			_, _ = fmt.Fprintf(&b,
-				"| `%s` | `%s` | %d | %.3f | %.3f | %d | %d | %d | %s | %s |\n",
+				"| `%s` | `%s` | %d | %.3f | %.3f | %d | %d | %d | %s | %s | %s |\n",
 				t.Subject, t.Role, t.Cases, t.ThroughputMiBPerS, t.DocsPerS,
 				t.P50Ns, t.P95Ns, t.P99Ns, peakRSSCell(t.PeakRSSBytes), ratioCell(t.MaxAmplificationRatio),
+				ratioCell(t.MaxAmplificationRatioLowerBound),
 			)
 		}
 		b.WriteString("\n")
@@ -106,7 +107,7 @@ func peakRSSCell(v *int64) string {
 }
 
 // ratioCell renders an amplification ratio, or "n/a" when no observation
-// measured its output.
+// established it.
 func ratioCell(v *float64) string {
 	if v == nil {
 		return "n/a"

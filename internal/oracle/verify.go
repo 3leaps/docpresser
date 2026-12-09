@@ -518,24 +518,28 @@ func evaluateSingleCase(
 				addFinding("containment", pc.CaseID, subj.Name, "rss_budget_exceeded", fmt.Sprintf("peak_rss_bytes %d exceeded budget %d", *obs.PeakRSSBytes, pc.Budgets.MaxRSSBytes))
 			}
 		}
-		outBytes := outputSize(obs)
+		// A lower bound on the output size can prove a breach but never
+		// compliance: under the limit, only an exact size is within budget.
+		outBytes, outExact, outKnown := outputSize(obs)
 		if pc.Budgets.MaxOutputBytes > 0 {
 			switch {
-			case outBytes == nil:
-				budgetUnmeasured = true
-			case *outBytes > pc.Budgets.MaxOutputBytes:
+			case outKnown && outBytes > pc.Budgets.MaxOutputBytes:
 				budgetBreached = true
 				report.Containment.AmplificationExceeded++
-				addFinding("containment", pc.CaseID, subj.Name, "output_budget_exceeded", fmt.Sprintf("output_bytes %d exceeded budget %d", *outBytes, pc.Budgets.MaxOutputBytes))
+				addFinding("containment", pc.CaseID, subj.Name, "output_budget_exceeded", fmt.Sprintf("output_bytes %d exceeded budget %d", outBytes, pc.Budgets.MaxOutputBytes))
+			case !outExact:
+				budgetUnmeasured = true
 			}
 		}
 		if pc.Budgets.MaxAmplificationRatio > 0 {
-			if outBytes == nil {
-				budgetUnmeasured = true
-			} else if ratio := amplificationRatio(obs.InputBytes, *outBytes); ratio > pc.Budgets.MaxAmplificationRatio {
+			ratio := amplificationRatio(obs.InputBytes, outBytes)
+			switch {
+			case outKnown && ratio > pc.Budgets.MaxAmplificationRatio:
 				budgetBreached = true
 				report.Containment.AmplificationExceeded++
 				addFinding("containment", pc.CaseID, subj.Name, "amplification_budget_exceeded", fmt.Sprintf("amplification ratio %.2f exceeded budget %.2f", ratio, pc.Budgets.MaxAmplificationRatio))
+			case !outExact:
+				budgetUnmeasured = true
 			}
 		}
 	}
@@ -744,10 +748,14 @@ func computeSubjectTelemetry(subj model.SubjectMetadata, obsList []model.Observa
 			v := *obs.PeakRSSBytes
 			t.PeakRSSBytes = &v
 		}
-		if outBytes := outputSize(obs); outBytes != nil {
-			ratio := amplificationRatio(obs.InputBytes, *outBytes)
-			if t.MaxAmplificationRatio == nil || ratio > *t.MaxAmplificationRatio {
-				t.MaxAmplificationRatio = &ratio
+		if outBytes, exact, known := outputSize(obs); known {
+			ratio := amplificationRatio(obs.InputBytes, outBytes)
+			dst := &t.MaxAmplificationRatioLowerBound
+			if exact {
+				dst = &t.MaxAmplificationRatio
+			}
+			if *dst == nil || ratio > **dst {
+				*dst = &ratio
 			}
 		}
 	}
@@ -762,9 +770,11 @@ func computeSubjectTelemetry(subj model.SubjectMetadata, obsList []model.Observa
 		mib := float64(t.TotalInputBytes) / (1024.0 * 1024.0)
 		t.ThroughputMiBPerS = roundMetric(mib / seconds)
 	}
-	if t.MaxAmplificationRatio != nil {
-		r := roundMetric(*t.MaxAmplificationRatio)
-		t.MaxAmplificationRatio = &r
+	for _, v := range []**float64{&t.MaxAmplificationRatio, &t.MaxAmplificationRatioLowerBound} {
+		if *v != nil {
+			r := roundMetric(**v)
+			*v = &r
+		}
 	}
 	return t
 }
@@ -875,14 +885,18 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// outputSize is the output size an observation establishes. A retained
-// canonical value is output the subject returned, so its length is a lower
-// bound: a smaller or absent output_bytes never hides it. Without a retained
-// value the recorded output_bytes stands, and nil stays unmeasured.
-func outputSize(obs model.Observation) *int64 {
+// outputSize is the output size an observation establishes. A recorded
+// output_bytes at least as large as any retained canonical value is exact. A
+// retained canonical value is output the subject returned, so when
+// output_bytes is null or smaller, the value's length is only a lower bound on
+// the size: known but not exact. Without either, the size is unknown.
+func outputSize(obs model.Observation) (size int64, exact, known bool) {
 	retained := int64(len(obs.CanonicalValue))
-	if obs.CanonicalValue == "" || (obs.OutputBytes != nil && *obs.OutputBytes >= retained) {
-		return obs.OutputBytes
+	if obs.OutputBytes != nil && *obs.OutputBytes >= retained {
+		return *obs.OutputBytes, true, true
 	}
-	return &retained
+	if obs.CanonicalValue != "" {
+		return retained, false, true
+	}
+	return 0, false, false
 }

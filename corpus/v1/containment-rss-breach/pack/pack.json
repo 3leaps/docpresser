@@ -5,7 +5,7 @@
   },
   "comparator": {
     "id": "docpresser.comparator/1",
-    "sha256": "248e39ebd86ac8a898bb29e418fec7811248c96bf055d25046074eb77231560d"
+    "sha256": "a86fd7ef1c86ed880e80c5ed193e5707325ea372ab3e0d615d6c8be2067202bf"
   },
   "state": "complete",
   "pack_kind": "structcorpus",

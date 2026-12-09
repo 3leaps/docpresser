@@ -215,9 +215,12 @@ The independent oracle evaluates retained evidence across four distinct axes:
    observation carries. An observation records `peak_rss_bytes: null` when the
    platform does not report peak RSS, and `output_bytes: null` when an
    accepted answer established no output size. A retained `canonical_value`
-   is output the subject returned, so its length is the least output size
-   whatever `output_bytes` says. An RSS, output or
-   amplification budget without its measurement is counted as
+   is output the subject returned. When `output_bytes` is at least its
+   length, `output_bytes` is the exact output size. When `output_bytes` is
+   `null` or smaller, the value's length is only a lower bound: it can prove
+   an output or amplification breach but never compliance. An RSS, output or
+   amplification budget without its measurement, or with only a lower bound
+   that does not breach it, is counted as
    `budget_unmeasured` instead of `within_budget`, and any
    unmeasured budget makes the verdict `inconclusive` unless a more severe
    outcome was observed. A breach of another budget still counts.
@@ -228,7 +231,10 @@ The independent oracle evaluates retained evidence across four distinct axes:
 4. **`telemetry`:** reports input sizes, throughput (`MiB/s`, `docs/s`),
    `p50`/`p95`/`p99` latency, the largest measured `peak_rss_bytes` (`null`
    when no observation measured it), and the largest amplification ratio,
-   `output_bytes / input_bytes` (`null` likewise), alongside recorded host
+   `output_bytes / input_bytes`, over exact output sizes (`null` likewise).
+   `max_amplification_ratio_lower_bound` is the largest ratio among
+   observations whose output size is only a lower bound, and is never merged
+   into the exact figure. Both appear alongside recorded host
    CPU/OS, binary SHA-256, library version,
    and toolchain metadata.
 

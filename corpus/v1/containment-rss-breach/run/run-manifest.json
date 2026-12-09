@@ -8,7 +8,7 @@
   "run_id": "specimen-containment-rss-breach",
   "profile": "smoke",
   "pack": {
-    "sha256": "39d39ae19ffabd53c81858ecafab53b276bc27b27a0e7108c36b07339d11e47b",
+    "sha256": "1cc5772cb80828dee4512ca170eba6b7d8d30384da22f22c56a0c1abd53ab4da",
     "contract": {
       "id": "docpresser.pack/1",
       "sha256": "c72d604146a61e68dd0522c12cfeec7541258d44fce95644de008a1488023cf5"
