@@ -2,6 +2,12 @@
 package buildinfo
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"runtime"
 	"runtime/debug"
 	"sync"
 )
@@ -54,4 +60,46 @@ func OverrideReadBuildInfo(read func() (*debug.BuildInfo, bool)) (restore func()
 		readBuildInfo = previous
 		mu.Unlock()
 	}
+}
+
+var coordinatorOnce = sync.OnceValues(func() (string, error) {
+	path := "/proc/self/exe" // on Linux, always the executing image
+	if runtime.GOOS != "linux" {
+		var err error
+		if path, err = os.Executable(); err != nil {
+			return "", fmt.Errorf("coordinator executable: %w", err)
+		}
+	}
+	return fileDigest(path)
+})
+
+// CoordinatorSHA256 returns the SHA-256 of the coordinator executable, read
+// once per process. On Linux it is the executing image (/proc/self/exe). On
+// other platforms it is the file at the executable's path when first read;
+// a replacement or modification of that file is not detected. It fails if
+// the executable cannot be read. The value is self-reported and is not an
+// attestation: a modified coordinator can report any digest.
+func CoordinatorSHA256() (string, error) {
+	return coordinatorOnce()
+}
+
+// fileDigest hashes the regular file at path.
+func fileDigest(path string) (string, error) {
+	f, err := os.Open(path) // #nosec G304 -- the process's own executable
+	if err != nil {
+		return "", fmt.Errorf("coordinator executable: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return "", fmt.Errorf("coordinator executable: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("coordinator executable %s is not a regular file", path)
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", fmt.Errorf("coordinator executable: %w", err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

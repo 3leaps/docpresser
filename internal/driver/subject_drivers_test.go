@@ -14,12 +14,13 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/3leaps/docpresser/internal/model"
-	v0 "github.com/3leaps/docpresser/schemas/docpresser/v0"
+	contracts "github.com/3leaps/docpresser/schemas/docpresser"
 )
 
 // requireDriverToolchains turns a missing toolchain, engine or failed driver
@@ -192,7 +193,15 @@ func checkUnsupported(t *testing.T, spec string, input string) error {
 	if err != nil {
 		return fmt.Errorf("marshal observation: %w", err)
 	}
-	if err := v0.ValidateObservationBytes(data); err != nil {
+	reg, regErr := contracts.Registry()
+	if regErr != nil {
+		t.Fatal(regErr)
+	}
+	obsC, regErr := reg.Lookup(contracts.ObservationV1)
+	if regErr != nil {
+		t.Fatal(regErr)
+	}
+	if err := obsC.Check("observation.schema.json", data); err != nil {
 		return fmt.Errorf("observation rejected: %w", err)
 	}
 	return nil
@@ -375,9 +384,9 @@ func TestJSHostBrowserThroughContainment(t *testing.T) {
 				t.Fatal(err)
 			}
 			if obs.Status != "ok" || obs.CanonicalValue != `{"a":2,"b":1}` {
-				t.Fatalf("status %q canonical %q (exit %d, signal %q, peak RSS %d)", obs.Status, obs.CanonicalValue, obs.ExitCode, obs.Signal, obs.PeakRSSBytes)
+				t.Fatalf("status %q canonical %q (exit %d, signal %q, peak RSS %v)", obs.Status, obs.CanonicalValue, obs.ExitCode, obs.Signal, fmtRSS(obs.PeakRSSBytes))
 			}
-			t.Logf("peak RSS %d bytes, duration %d ns", obs.PeakRSSBytes, obs.DurationNs)
+			t.Logf("peak RSS %s bytes, duration %d ns", fmtRSS(obs.PeakRSSBytes), obs.DurationNs)
 		})
 	}
 }
@@ -426,4 +435,11 @@ func TestJSHostWorkerdThroughContainment(t *testing.T) {
 	if obs.Status != "ok" || obs.CanonicalValue != `{"a":2,"b":1}` {
 		t.Fatalf("status %q canonical %q (exit %d, signal %q)", obs.Status, obs.CanonicalValue, obs.ExitCode, obs.Signal)
 	}
+}
+
+func fmtRSS(v *int64) string {
+	if v == nil {
+		return "unmeasured"
+	}
+	return strconv.FormatInt(*v, 10)
 }

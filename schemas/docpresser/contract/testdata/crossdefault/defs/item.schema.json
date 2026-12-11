@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.3leaps.dev/docpresser/sample/1/defs/item.schema.json",
+  "$ref": "#/default",
+  "default": {
+    "minimum": 10,
+    "minimum": 0
+  },
+  "$defs": {
+    "ok": true
+  }
+}

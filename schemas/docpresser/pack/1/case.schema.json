@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.3leaps.dev/docpresser/pack/1/case.schema.json",
+  "title": "Docpresser Pack Case",
+  "description": "One line of cases.ndjson.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "case_id",
+    "format",
+    "axis",
+    "profile",
+    "operation",
+    "input_path",
+    "input_sha256",
+    "input_bytes",
+    "expected"
+  ],
+  "properties": {
+    "case_id": {
+      "type": "string",
+      "pattern": "[^\\t\\n\\v\\f\\r \\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}]"
+    },
+    "format": {
+      "type": "string",
+      "enum": [
+        "yaml",
+        "json",
+        "i-json",
+        "jcs",
+        "xml",
+        "xhtml",
+        "svg",
+        "ooxml",
+        "pdf"
+      ]
+    },
+    "axis": {
+      "type": "string",
+      "enum": [
+        "correctness",
+        "containment",
+        "migration_divergence"
+      ]
+    },
+    "profile": {
+      "type": "string",
+      "pattern": "[^\\t\\n\\v\\f\\r \\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}]"
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "load_value",
+        "load_events",
+        "emit_canonical",
+        "project_ijson",
+        "project_jcs",
+        "lint_migration",
+        "extract_text"
+      ]
+    },
+    "input_path": {
+      "type": "string",
+      "pattern": "^inputs(?:/\\.?(?:[^/.\\\\]+\\.)*[^/.\\\\]+\\.?)+$"
+    },
+    "input_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "input_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "expected": {
+      "$ref": "#/$defs/expectation"
+    },
+    "budgets": {
+      "$ref": "#/$defs/budgets"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "description": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "expectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome"
+      ],
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "accept",
+            "reject",
+            "refused_bounded"
+          ]
+        },
+        "output_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "canonical_value": {
+          "type": "string"
+        },
+        "error_phase": {
+          "type": "string",
+          "enum": [
+            "input",
+            "syntax",
+            "resolution",
+            "structure",
+            "limit",
+            "typed",
+            "runtime"
+          ]
+        },
+        "error_code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "yaml12_canonical_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "yaml11_divergent_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "require_no_divergence": {
+          "type": "boolean"
+        },
+        "migration_category": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expected_hazards": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_wall_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_rss_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_output_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_amplification_ratio": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "minProperties": 1
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "axis"
+        ],
+        "properties": {
+          "axis": {
+            "const": "migration_divergence"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "expected": {
+            "properties": {
+              "outcome": {
+                "const": "accept"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

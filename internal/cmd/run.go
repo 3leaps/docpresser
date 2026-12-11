@@ -36,7 +36,7 @@ func newRunCmd() *cobra.Command {
 				return commandFailure(foundry.ExitFailure, err)
 			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Completed run %s: %d observations written to %s (observations_sha256=%s)\n",
-				manifest.RunID, manifest.ObservationCount, outDir, manifest.ObservationsSHA256)
+				manifest.RunID, manifest.Observations.Count, outDir, manifest.Observations.SHA256)
 			return nil
 		},
 	}

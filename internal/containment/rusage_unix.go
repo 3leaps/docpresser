@@ -24,11 +24,15 @@ func killProcessGroup(cmd *exec.Cmd) {
 	_ = cmd.Process.Kill()
 }
 
-func extractProcessTelemetry(state *os.ProcessState) (peakRSSBytes int64, signalName string) {
+// PeakRSSReported is true: rusage reports a subprocess's peak RSS here.
+const PeakRSSReported = true
+
+func extractProcessTelemetry(state *os.ProcessState) (peakRSSBytes int64, measured bool, signalName string) {
 	if state == nil {
-		return 0, ""
+		return 0, false, ""
 	}
 	if usage, ok := state.SysUsage().(*syscall.Rusage); ok && usage != nil {
+		measured = true
 		rss := int64(usage.Maxrss)
 		if runtime.GOOS == "darwin" {
 			peakRSSBytes = rss
@@ -40,5 +44,5 @@ func extractProcessTelemetry(state *os.ProcessState) (peakRSSBytes int64, signal
 		sig := ws.Signal()
 		signalName = sig.String()
 	}
-	return peakRSSBytes, signalName
+	return peakRSSBytes, measured, signalName
 }

@@ -1,0 +1,54 @@
+{
+  "contract": {
+    "id": "docpresser.run-manifest/1",
+    "sha256": "240913106cca31fdd3187331a41f5cff811599499adf30d775c4f8253504a0b1"
+  },
+  "docpresser_version": "specimen",
+  "state": "complete",
+  "run_id": "specimen-valid-smoke",
+  "profile": "smoke",
+  "pack": {
+    "sha256": "8b00ab65b9412d1721020966c141d805abf8d03ca774d397164ddfeaae161b64",
+    "contract": {
+      "id": "docpresser.pack/1",
+      "sha256": "c72d604146a61e68dd0522c12cfeec7541258d44fce95644de008a1488023cf5"
+    }
+  },
+  "observations": {
+    "sha256": "284d5c342c96eb185757dda197bb3df17ae72b040fbd0b4e9d7cbfd74ff48030",
+    "count": 1,
+    "contract": {
+      "id": "docpresser.observation/1",
+      "sha256": "55543c37af100b069840c2130fc30a29b08f604bf628710feba65a484a607d05"
+    }
+  },
+  "driver_protocol": "docpresser-driver/v0",
+  "started_at": "2026-11-13T00:00:00Z",
+  "completed_at": "2026-11-13T00:00:01Z",
+  "host": {
+    "goos": "darwin",
+    "goarch": "arm64",
+    "go_version": "go1.26.10",
+    "num_cpu": 8,
+    "coordinator_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "subjects": [
+    {
+      "name": "yamlprims-go",
+      "role": "target",
+      "driver_subject": "yamlprims-go",
+      "subject_version": "v0.2.1 (go1.26.10)",
+      "language": "go",
+      "engine": "yamlprims-go",
+      "formats": [
+        "yaml",
+        "json"
+      ],
+      "operations": [
+        "load_value"
+      ],
+      "driver_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "driver_protocol": "docpresser-driver/v0"
+    }
+  ]
+}
