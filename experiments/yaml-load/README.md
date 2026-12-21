@@ -25,10 +25,10 @@ python3.12 -m venv "$work/py"
 "$work/py/bin/python" -c 'from yaml import SafeLoader, CSafeLoader'
 (cd drivers/node-yaml && npm ci --ignore-scripts --include=optional)
 cd experiments/yaml-load
-python3 -m unittest -q
-python3 check_drivers.py --python "$work/py/bin/python"
-python3 bench.py --python "$work/py/bin/python" --out "$work/load.ndjson" --warmups 3 --iterations 21 --timeout 900
-python3 report.py "$work/load.ndjson" > "$work/load.md"
+"$work/py/bin/python" -m unittest -q
+"$work/py/bin/python" check_drivers.py --python "$work/py/bin/python"
+"$work/py/bin/python" bench.py --python "$work/py/bin/python" --out "$work/load.ndjson" --warmups 3 --iterations 21 --timeout 900
+"$work/py/bin/python" report.py "$work/load.ndjson" > "$work/load.md"
 ```
 
 The full example uses three warmups and 21 measured loads. Rows with IQR

@@ -132,10 +132,10 @@ def render(manifest, versions, trials):
     )
     print("```sh")
     print(
-        'python3 bench.py --python "$work/py/bin/python" --out "$work/load.ndjson" '
+        '"$work/py/bin/python" bench.py --python "$work/py/bin/python" --out "$work/load.ndjson" '
         f"--warmups {manifest['warmups']} --iterations {manifest['iterations']} --timeout {manifest['timeout_seconds']}"
     )
-    print('python3 report.py "$work/load.ndjson" > "$work/load.md"')
+    print('"$work/py/bin/python" report.py "$work/load.ndjson" > "$work/load.md"')
     print("```\n")
     print(
         "High dispersion means IQR exceeds 20% of the median rate. Keep these rows visible and exclude pairs containing them from speed claims.\n"

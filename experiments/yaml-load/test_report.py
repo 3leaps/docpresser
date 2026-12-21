@@ -118,6 +118,10 @@ class ReportTests(unittest.TestCase):
         with redirect_stdout(output):
             render(manifest, versions, trials)
         text = output.getvalue()
+        self.assertIn(
+            '"$work/py/bin/python" bench.py --python "$work/py/bin/python"', text
+        )
+        self.assertIn('"$work/py/bin/python" report.py', text)
         self.assertIn("--warmups 1 --iterations 3 --timeout 180", text)
         self.assertIn("sibling keys in one flat configuration mapping", text)
         self.assertEqual(text.count("1 MiB (1), 4 MiB (1), 8 MiB (1)"), 3)
