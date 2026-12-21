@@ -2,12 +2,13 @@
 
 from itertools import product
 import json
+import re
 from pathlib import Path
 import sys
 
 from statistics import median, quantiles
 
-from bench import ENGINES, sha
+from bench import ENGINES, sha, valid_counts
 from workloads import MIB, SHAPES, SIZES, generate
 
 
@@ -23,6 +24,12 @@ def verify(rows):
         )
     ):
         raise ValueError("expected a complete matrix in default order")
+    if not valid_counts(
+        manifest.get("warmups"),
+        manifest.get("iterations"),
+        manifest.get("timeout_seconds"),
+    ):
+        raise ValueError("invalid manifest counts or timeout")
     if footer != {"kind": "summary", "failed": 0, "trials": len(keys)}:
         raise ValueError("incomplete or failed run")
     if len(trials) != len(keys):
@@ -48,17 +55,28 @@ def verify(rows):
             row["input_bytes"],
         ):
             raise ValueError(f"workload mismatch {key}")
-        identity = (row["version"], row["driver_sha256"])
+        version, driver = row.get("version"), row.get("driver_sha256")
+        if (
+            not isinstance(version, str)
+            or not version.strip()
+            or not isinstance(driver, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", driver)
+        ):
+            raise ValueError(f"invalid driver identity {key}")
+        identity = (version, driver)
         if (
             versions.setdefault(engine, identity) != identity
+            or type(row.get("child_peak_rss_bytes")) is not int
             or row["child_peak_rss_bytes"] <= 0
         ):
             raise ValueError(f"driver changed or missing child RSS {key}")
         if row["observed_sha256"] != row["expected_sha256"]:
             raise ValueError(f"wrong observed digest {key}")
         times = row["samples_ns"]
-        if len(times) != manifest["iterations"] or any(
-            type(t) is not int or t <= 0 for t in times
+        if (
+            not isinstance(times, list)
+            or len(times) != manifest["iterations"]
+            or any(type(t) is not int or t <= 0 for t in times)
         ):
             raise ValueError(f"invalid samples {key}")
         rates = [size * 1_000_000_000 / t for t in times]

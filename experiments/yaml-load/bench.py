@@ -168,6 +168,17 @@ def summarize(result, expected, iterations, size):
     }
 
 
+def valid_counts(warmups, iterations, timeout):
+    return (
+        type(warmups) is int
+        and 0 <= warmups <= 10
+        and type(iterations) is int
+        and 3 <= iterations <= 100
+        and type(timeout) is int
+        and timeout > 0
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", default=sys.executable)
@@ -179,11 +190,8 @@ def main():
     parser.add_argument("--shapes", nargs="+", choices=SHAPES, default=SHAPES)
     parser.add_argument("--sizes", nargs="+", type=int, choices=SIZES, default=SIZES)
     a = parser.parse_args()
-    if (
-        sys.platform not in ("linux", "darwin")
-        or not 0 <= a.warmups <= 10
-        or not 3 <= a.iterations <= 100
-        or a.timeout <= 0
+    if sys.platform not in ("linux", "darwin") or not valid_counts(
+        a.warmups, a.iterations, a.timeout
     ):
         parser.error(
             "requires Linux or macOS, 0..10 warmups, 3..100 iterations and positive timeout"
