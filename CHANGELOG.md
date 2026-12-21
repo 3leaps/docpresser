@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The YAML drivers support repeated in-process loads of generated workloads. The standalone comparison records per-load durations, verified value digests, throughput quartiles and peak child RSS. Go, Rust and native TypeScript use yamlprims 0.5.0.
+
 - `docpresser version` and `envinfo` print the version that run evidence records: the link-time version when set, otherwise the module version Go recorded for the binary. A binary built by `go install github.com/3leaps/docpresser/cmd/docpresser@<version>` now reports that version instead of `dev`.
 
 ## [0.2.5] - 2026-12-03

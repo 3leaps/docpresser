@@ -70,6 +70,12 @@ type caseResponse struct {
 	HazardsFound   []string `json:"hazards_found,omitempty"`
 }
 
+type benchResponse struct {
+	SamplesNS []int64 `json:"samples_ns"`
+	SHA256    string  `json:"sha256"`
+	Version   string  `json:"version"`
+}
+
 func subjectVersion() string {
 	return moduleVersion("gopkg.in/yaml.v3") + " (" + runtime.Version() + ")"
 }
@@ -102,6 +108,10 @@ func hasArg(want string) bool {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--bench-load" {
+		runBenchLoad()
+		return
+	}
 	if hasArg("--docpresser-handshake") {
 		resp := handshakeResponse{
 			Version:        protocolVersion,
@@ -146,6 +156,119 @@ func main() {
 	}
 
 	writeResp(executeLoadValue(req, input))
+}
+
+func runBenchLoad() {
+	if len(os.Args) != 4 {
+		os.Exit(2)
+	}
+	warmups, err := parseBenchCount(os.Args[2], 0, 10)
+	if err != nil {
+		os.Exit(2)
+	}
+	iterations, err := parseBenchCount(os.Args[3], 1, 100)
+	if err != nil {
+		os.Exit(2)
+	}
+	input, err := io.ReadAll(io.LimitReader(os.Stdin, 8*1024*1024+1))
+	if err != nil || len(input) < 1 || len(input) > 8*1024*1024 {
+		os.Exit(2)
+	}
+	if err := validateBenchSingleDocument(input); err != nil {
+		os.Exit(1)
+	}
+
+	var expected string
+	verify := func() error {
+		value, loadErr := loadBenchValue(input)
+		if loadErr != nil {
+			return loadErr
+		}
+		digest, digestErr := semanticDigest(value)
+		if digestErr != nil {
+			return digestErr
+		}
+		if expected == "" {
+			expected = digest
+		} else if digest != expected {
+			return errors.New("inconsistent semantic digest")
+		}
+		return nil
+	}
+	for i := 0; i < warmups; i++ {
+		if err := verify(); err != nil {
+			os.Exit(1)
+		}
+	}
+
+	samples := make([]int64, 0, iterations)
+	for i := 0; i < iterations; i++ {
+		start := time.Now()
+		value, loadErr := loadBenchValue(input)
+		elapsed := time.Since(start).Nanoseconds()
+		if loadErr != nil {
+			os.Exit(1)
+		}
+		if elapsed < 1 {
+			elapsed = 1
+		}
+		digest, digestErr := semanticDigest(value)
+		if digestErr != nil || (expected != "" && digest != expected) {
+			os.Exit(1)
+		}
+		if expected == "" {
+			expected = digest
+		}
+		samples = append(samples, elapsed)
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(benchResponse{SamplesNS: samples, SHA256: expected, Version: moduleVersion("gopkg.in/yaml.v3")}); err != nil {
+		os.Exit(2)
+	}
+}
+
+func parseBenchCount(raw string, min, max int) (int, error) {
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < min || n > max {
+		return 0, errors.New("invalid benchmark count")
+	}
+	return n, nil
+}
+
+func validateBenchSingleDocument(input []byte) error {
+	dec := yaml.NewDecoder(bytes.NewReader(input))
+	var first any
+	if err := dec.Decode(&first); err != nil {
+		return err
+	}
+	var second any
+	if err := dec.Decode(&second); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("multiple documents")
+		}
+		return err
+	}
+	return nil
+}
+
+func loadBenchValue(input []byte) (any, error) {
+	var value any
+	if err := yaml.Unmarshal(input, &value); err != nil {
+		return nil, err
+	}
+	return value, nil
+}
+
+func semanticDigest(value any) (string, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(value); err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
+	return hex.EncodeToString(sum[:]), nil
 }
 
 func executeLoadValue(req caseRequest, input []byte) caseResponse {

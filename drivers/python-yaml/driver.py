@@ -51,6 +51,7 @@ def parse_engine(argv: list[str]) -> str:
 
 
 ENGINES = ("pyyaml-safe", "pyyaml-csafe", "builtin-yaml11")
+BENCH_MAX_INPUT_BYTES = 8 * 1024 * 1024
 
 
 class EngineUnavailable(Exception):
@@ -319,6 +320,123 @@ def load_yaml_documents(text: str, engine: str) -> list:
     return docs if docs else [None]
 
 
+def parse_bench_count(raw: str, name: str, lower: int, upper: int) -> int:
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer") from exc
+    if str(value) != raw or not lower <= value <= upper:
+        raise ValueError(f"{name} must be in {lower}..={upper}")
+    return value
+
+
+def load_single_document(text: str, yaml_module, loader_cls):
+    docs = list(yaml_module.load_all(text, Loader=loader_cls))
+    if len(docs) != 1:
+        raise ValueError("benchmark input must contain exactly one YAML document")
+    return docs[0]
+
+
+def validate_bench_value(value, ancestors: set[int] | None = None) -> None:
+    """Require the deliberately plain fixture subset used by load benchmarks."""
+    if ancestors is None:
+        ancestors = set()
+    if value is None or isinstance(value, bool):
+        return
+    if isinstance(value, int):
+        if -(2**53 - 1) <= value <= 2**53 - 1:
+            return
+        raise ValueError("benchmark integers must fit the JSON safe integer range")
+    if isinstance(value, str):
+        if (
+            all(ch == "\n" or " " <= ch <= "~" for ch in value)
+            and "<" not in value
+            and ">" not in value
+        ):
+            return
+        raise ValueError(
+            "benchmark strings must be plain ASCII without HTML delimiters"
+        )
+    if isinstance(value, (list, dict)):
+        ident = id(value)
+        if ident in ancestors:
+            raise ValueError("benchmark values must not contain aliases or cycles")
+        ancestors.add(ident)
+        try:
+            if isinstance(value, list):
+                for item in value:
+                    validate_bench_value(item, ancestors)
+            else:
+                for key, item in value.items():
+                    if not isinstance(key, str):
+                        raise ValueError("benchmark mapping keys must be strings")
+                    validate_bench_value(key, ancestors)
+                    validate_bench_value(item, ancestors)
+        finally:
+            ancestors.remove(ident)
+        return
+    raise ValueError(
+        f"benchmark fixture has unsupported value type {type(value).__name__}"
+    )
+
+
+def semantic_digest(value) -> str:
+    validate_bench_value(value)
+    normalized = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def run_bench_load(engine: str, warmups_raw: str, iterations_raw: str) -> None:
+    if engine not in ("pyyaml-safe", "pyyaml-csafe"):
+        raise ValueError(
+            "--bench-load supports --engine pyyaml-safe or pyyaml-csafe only"
+        )
+    warmups = parse_bench_count(warmups_raw, "warmups", 0, 10)
+    iterations = parse_bench_count(iterations_raw, "iterations", 1, 100)
+    raw_bytes = sys.stdin.buffer.read(BENCH_MAX_INPUT_BYTES + 1)
+    if not 1 <= len(raw_bytes) <= BENCH_MAX_INPUT_BYTES:
+        raise ValueError(
+            f"benchmark input must be in 1..={BENCH_MAX_INPUT_BYTES} bytes"
+        )
+    text = raw_bytes.decode("utf-8")
+    loader_cls, _ = resolve_engine(engine)
+    if loader_cls is None:
+        raise ValueError("--bench-load requires a PyYAML engine")
+    import yaml  # type: ignore
+
+    expected_digest: str | None = None
+    samples_ns: list[int] = []
+    for i in range(warmups + iterations):
+        started_ns = time.perf_counter_ns()
+        value = load_single_document(text, yaml, loader_cls)
+        elapsed_ns = time.perf_counter_ns() - started_ns
+        digest = semantic_digest(value)
+        if expected_digest is None:
+            expected_digest = digest
+        elif digest != expected_digest:
+            raise ValueError(
+                "benchmark iterations produced inconsistent semantic values"
+            )
+        if i >= warmups:
+            if elapsed_ns <= 0:
+                raise ValueError("benchmark clock did not produce a positive sample")
+            samples_ns.append(elapsed_ns)
+        del value
+    sys.stdout.write(
+        json.dumps(
+            {
+                "samples_ns": samples_ns,
+                "sha256": expected_digest,
+                "version": subject_version(engine),
+            },
+            separators=(",", ":"),
+        )
+        + "\n"
+    )
+
+
 def execute_case(req: dict, engine: str) -> dict:
     case_id = req.get("case_id", "")
     subj = f"python-{engine}"
@@ -399,14 +517,28 @@ def execute_case(req: dict, engine: str) -> dict:
 
 
 def main() -> None:
-    engine = parse_engine(sys.argv[1:])
+    args = sys.argv[1:]
+    engine = parse_engine(args)
     try:
         resolve_engine(engine)
     except EngineUnavailable as exc:
         sys.stderr.write(f"python-yaml driver: {exc}\n")
         sys.exit(2)
-    if "--docpresser-handshake" in sys.argv[1:]:
+    if "--docpresser-handshake" in args:
         sys.stdout.write(json.dumps(handshake(engine), separators=(",", ":")) + "\n")
+        return
+    if "--bench-load" in args:
+        bench_at = args.index("--bench-load")
+        if bench_at + 2 >= len(args) or bench_at + 3 != len(args):
+            sys.stderr.write(
+                "python-yaml driver: --bench-load requires WARMUPS ITERATIONS\n"
+            )
+            sys.exit(2)
+        try:
+            run_bench_load(engine, args[bench_at + 1], args[bench_at + 2])
+        except (UnicodeDecodeError, ValueError) as exc:
+            sys.stderr.write(f"python-yaml driver: benchmark failed: {exc}\n")
+            sys.exit(2)
         return
 
     raw_req = sys.stdin.read()

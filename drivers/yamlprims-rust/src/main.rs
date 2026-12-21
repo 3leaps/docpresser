@@ -4,6 +4,7 @@
 use std::env;
 use std::io::{self, Read};
 use std::process;
+use std::time::Instant;
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -66,8 +67,19 @@ struct CaseResponse {
     error_code: Option<String>,
 }
 
+#[derive(Serialize)]
+struct BenchResponse {
+    samples_ns: Vec<u128>,
+    sha256: String,
+    version: &'static str,
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "--bench-load") {
+        run_bench_load(&args);
+        return;
+    }
     if args.iter().any(|a| a == "--docpresser-handshake") {
         let resp = HandshakeResponse {
             version: PROTOCOL_VERSION,
@@ -105,6 +117,115 @@ fn main() {
 
     let resp = execute_load_value(&req, &input);
     println!("{}", serde_json::to_string(&resp).unwrap_or_default());
+}
+
+fn run_bench_load(args: &[String]) {
+    if args.len() != 3 {
+        process::exit(2);
+    }
+    let warmups = match parse_bench_count(&args[1], 0, 10) {
+        Ok(value) => value,
+        Err(_) => process::exit(2),
+    };
+    let iterations = match parse_bench_count(&args[2], 1, 100) {
+        Ok(value) => value,
+        Err(_) => process::exit(2),
+    };
+    let mut input = Vec::new();
+    if io::stdin().take(8_388_609).read_to_end(&mut input).is_err()
+        || !(1..=8_388_608).contains(&input.len())
+    {
+        process::exit(2);
+    }
+    match benchmark_load(&input, warmups, iterations) {
+        Ok(response) => match serde_json::to_string(&response) {
+            Ok(json) => println!("{json}"),
+            Err(_) => process::exit(2),
+        },
+        Err(_) => process::exit(2),
+    }
+}
+
+fn parse_bench_count(text: &str, min: usize, max: usize) -> Result<usize, ()> {
+    match text.parse::<usize>() {
+        Ok(value) if (min..=max).contains(&value) => Ok(value),
+        _ => Err(()),
+    }
+}
+
+fn benchmark_load(
+    input: &[u8],
+    warmups: usize,
+    iterations: usize,
+) -> Result<BenchResponse, String> {
+    if !(1..=8_388_608).contains(&input.len()) || warmups > 10 || !(1..=100).contains(&iterations) {
+        return Err("invalid benchmark bounds".to_string());
+    }
+    let options = Options::default();
+    let mut expected_digest = None;
+    let mut samples_ns = Vec::with_capacity(iterations);
+    for index in 0..(warmups + iterations) {
+        let started = Instant::now();
+        let document = yamlprims::load_bytes(input, &options).map_err(|error| error.to_string())?;
+        let elapsed_ns = started.elapsed().as_nanos().max(1);
+        let digest = semantic_digest(document.root())?;
+        if expected_digest
+            .as_deref()
+            .is_some_and(|expected| expected != digest)
+        {
+            return Err("inconsistent semantic digest".to_string());
+        }
+        expected_digest = Some(digest);
+        if index >= warmups {
+            samples_ns.push(elapsed_ns);
+        }
+    }
+    Ok(BenchResponse {
+        samples_ns,
+        sha256: expected_digest.expect("at least one iteration"),
+        version: env!("YAMLPRIMS_PIN"),
+    })
+}
+
+fn semantic_digest(root: &Node) -> Result<String, String> {
+    let normalized = semantic_value(root)?;
+    let bytes = serde_json::to_vec(&normalized).map_err(|error| error.to_string())?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
+}
+
+/// The benchmark fixtures are restricted to JSON-compatible YAML values.
+/// Building a serde_json map gives sorted ASCII keys and compact UTF-8 JSON.
+fn semantic_value(node: &Node) -> Result<JsonValue, String> {
+    match node.value() {
+        Value::Null => Ok(JsonValue::Null),
+        Value::Bool(value) => Ok(JsonValue::Bool(*value)),
+        Value::Int(value) => {
+            serde_json::from_str(&value.to_string()).map_err(|error| error.to_string())
+        }
+        Value::Float(value) => serde_json::Number::from_f64(*value)
+            .map(JsonValue::Number)
+            .ok_or_else(|| "non-finite float is not JSON".to_string()),
+        Value::String(value) => Ok(JsonValue::String(value.clone())),
+        Value::Sequence(values) => values
+            .iter()
+            .map(semantic_value)
+            .collect::<Result<Vec<_>, _>>()
+            .map(JsonValue::Array),
+        Value::Mapping(entries) => {
+            let mut map = serde_json::Map::new();
+            for (key, value) in entries.iter() {
+                let Value::String(key) = key.value() else {
+                    return Err("benchmark mapping keys must be strings".to_string());
+                };
+                if map.insert(key.clone(), semantic_value(value)?).is_some() {
+                    return Err("duplicate benchmark mapping key".to_string());
+                }
+            }
+            Ok(JsonValue::Object(map))
+        }
+        Value::Tagged(_) => Err("benchmark input must not contain tags".to_string()),
+        _ => Err("unsupported benchmark YAML value".to_string()),
+    }
 }
 
 fn execute_load_value(req: &CaseRequest, input: &[u8]) -> CaseResponse {
