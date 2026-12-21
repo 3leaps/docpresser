@@ -27,9 +27,13 @@ python3.12 -m venv "$work/py"
 cd experiments/yaml-load
 python3 -m unittest -q
 python3 check_drivers.py --python "$work/py/bin/python"
-python3 bench.py --python "$work/py/bin/python" --out "$work/load.ndjson" --timeout 300
+python3 bench.py --python "$work/py/bin/python" --out "$work/load.ndjson" --warmups 3 --iterations 21 --timeout 900
 python3 report.py "$work/load.ndjson" > "$work/load.md"
 ```
+
+The full example uses three warmups and 21 measured loads. Rows with IQR
+above 20% of median throughput remain visible and are excluded from speed
+claims, including comparisons that use either flagged row.
 
 The runner opens the output exclusively. Preserve both files. A smoke run
 can use `--sizes 1 --shapes k8s --iterations 3` with a fresh output path.

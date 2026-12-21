@@ -92,10 +92,27 @@ def verify(rows):
     return manifest, versions, trials
 
 
+def workload_line(shape, trials):
+    counts = {
+        r["input_bytes"] // MIB: r["records"] for r in trials if r["shape"] == shape
+    }
+    labels = {
+        "k8s": "deployment maps in one list with labels, annotations and pod specs",
+        "openapi": "paths in one mapping with nested schemas and block descriptions",
+        "wide": "sibling keys in one flat configuration mapping",
+    }
+    sizes = ", ".join(f"{size} MiB ({counts[size]:,})" for size in SIZES)
+    return f"Number of {labels[shape]} by size — {sizes}."
+
+
 def main(path):
     manifest, versions, trials = verify(
         [json.loads(line) for line in Path(path).read_text().splitlines()]
     )
+    render(manifest, versions, trials)
+
+
+def render(manifest, versions, trials):
     print("# YAML load results\n")
     print(
         f"{manifest['host']}, {manifest['logical_cpus']} logical CPUs. "
@@ -108,14 +125,38 @@ def main(path):
     print(", ".join(manifest["tools"].values()) + "\n")
     for engine, (version, _) in versions.items():
         print(f"- {engine} — {version}")
+    print("\n## Reproduce\n")
+    print(
+        "Use the build and environment steps in `experiments/yaml-load/README.md` at the commit above. "
+        "Run from that directory with fresh output paths. Local changes, if present, are outside the recorded commit.\n"
+    )
+    print("```sh")
+    print(
+        'python3 bench.py --python "$work/py/bin/python" --out "$work/load.ndjson" '
+        f"--warmups {manifest['warmups']} --iterations {manifest['iterations']} --timeout {manifest['timeout_seconds']}"
+    )
+    print('python3 report.py "$work/load.ndjson" > "$work/load.md"')
+    print("```\n")
+    print(
+        "High dispersion means IQR exceeds 20% of the median rate. Keep these rows visible and exclude pairs containing them from speed claims.\n"
+    )
+    print(
+        "Each input is one synthetic ASCII document with string keys and no anchors. The timed operation builds a value tree. "
+        "The largest fixture reaches the default 8 MiB yamlprims input limit. "
+        "PyYAML rows are context only. This run does not measure the yamlprims Python wheel."
+    )
     for shape in SHAPES:
         print(f"\n## {shape}\n")
-        print("| MiB | Engine | Median MiB/s | IQR MiB/s | Child peak MiB |")
-        print("|---:|---|---:|---:|---:|")
+        print(workload_line(shape, trials) + "\n")
+        print(
+            "| MiB | Engine | Median MiB/s | IQR MiB/s | Child peak MiB | Dispersion |"
+        )
+        print("|---:|---|---:|---:|---:|---|")
         for r in trials:
             if r["shape"] == shape:
+                flag = "High" if r["iqr_mib_s"] > 0.2 * r["median_mib_s"] else ""
                 print(
-                    f"| {r['input_bytes'] // MIB} | {r['engine']} | {r['median_mib_s']:.2f} | {r['iqr_mib_s']:.2f} | {r['child_peak_rss_bytes'] / MIB:.1f} |"
+                    f"| {r['input_bytes'] // MIB} | {r['engine']} | {r['median_mib_s']:.2f} | {r['iqr_mib_s']:.2f} | {r['child_peak_rss_bytes'] / MIB:.1f} | {flag} |"
                 )
 
 

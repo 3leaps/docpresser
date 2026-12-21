@@ -1,10 +1,12 @@
 """Controls for complete-looking runs that must not produce a report."""
 
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from unittest.mock import patch
 
 from bench import ENGINES, sha, summarize
-from report import verify
+from report import render, verify
 from workloads import MIB, SHAPES, SIZES
 
 
@@ -100,3 +102,23 @@ class ReportTests(unittest.TestCase):
             ):
                 del self.trials[0][key]
                 verify(self.rows)
+
+    def test_reproduction_and_dispersion(self):
+        self.manifest.update(
+            host="test",
+            logical_cpus=1,
+            commit="0" * 40,
+            dirty=False,
+            tools={"go": "go"},
+        )
+        manifest, versions, trials = verify(self.rows)
+        trials[0].update(median_mib_s=10, iqr_mib_s=2)
+        trials[1].update(median_mib_s=10, iqr_mib_s=2.1)
+        output = StringIO()
+        with redirect_stdout(output):
+            render(manifest, versions, trials)
+        text = output.getvalue()
+        self.assertIn("--warmups 1 --iterations 3 --timeout 180", text)
+        self.assertIn("sibling keys in one flat configuration mapping", text)
+        self.assertEqual(text.count("1 MiB (1), 4 MiB (1), 8 MiB (1)"), 3)
+        self.assertEqual(text.count("| High |"), 1)
