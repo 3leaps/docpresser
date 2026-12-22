@@ -9,13 +9,33 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/3leaps/docpresser/internal/model"
-	v0 "github.com/3leaps/docpresser/schemas/docpresser/v0"
+	contracts "github.com/3leaps/docpresser/schemas/docpresser"
+	"github.com/3leaps/docpresser/schemas/docpresser/contract"
 )
+
+// packContracts returns the contracts a new pack is written under: the pack
+// contract and the comparator contract its expectations target.
+func packContracts() (*contract.Contract, *contract.Contract, error) {
+	reg, err := contracts.Registry()
+	if err != nil {
+		return nil, nil, err
+	}
+	packC, err := reg.Lookup(contracts.PackV1)
+	if err != nil {
+		return nil, nil, err
+	}
+	cmpC, err := reg.Lookup(contracts.ComparatorV1)
+	if err != nil {
+		return nil, nil, err
+	}
+	return packC, cmpC, nil
+}
 
 // LoadedPack holds a validated pack manifest, its raw SHA-256, and its ordered cases.
 type LoadedPack struct {
@@ -28,6 +48,10 @@ type LoadedPack struct {
 func WritePack(outDir string, meta model.Pack, cases []model.PackCase, inputs map[string][]byte) (*LoadedPack, error) {
 	if len(cases) == 0 {
 		return nil, fmt.Errorf("pack must contain at least one case")
+	}
+	packC, cmpC, err := packContracts()
+	if err != nil {
+		return nil, err
 	}
 	if err := os.MkdirAll(outDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create pack directory: %w", err)
@@ -64,6 +88,9 @@ func WritePack(outDir string, meta model.Pack, cases []model.PackCase, inputs ma
 		line, err := json.Marshal(c)
 		if err != nil {
 			return nil, fmt.Errorf("marshal case %q: %w", c.CaseID, err)
+		}
+		if err := packC.Check("case.schema.json", line); err != nil {
+			return nil, fmt.Errorf("case %q: %w", c.CaseID, err)
 		}
 		casesBuf.Write(line)
 		casesBuf.WriteByte('\n')
@@ -105,9 +132,9 @@ func WritePack(outDir string, meta model.Pack, cases []model.PackCase, inputs ma
 		})
 	}
 
-	meta.Version = model.Version
+	meta.Contract = packC.Ref()
+	meta.Comparator = cmpC.Ref()
 	meta.State = "complete"
-	meta.SchemaSHA256 = v0.SchemaSHA256()
 	meta.CaseCount = len(cases)
 	meta.TotalInputBytes = totalInputBytes
 	meta.Files = files
@@ -117,7 +144,7 @@ func WritePack(outDir string, meta model.Pack, cases []model.PackCase, inputs ma
 		return nil, fmt.Errorf("marshal pack.json: %w", err)
 	}
 	packBytes = append(packBytes, '\n')
-	if err := v0.ValidatePackBytes(packBytes); err != nil {
+	if err := packC.Check("pack.schema.json", packBytes); err != nil {
 		return nil, fmt.Errorf("validate pack.json: %w", err)
 	}
 	if err := writeRootFile(root, "pack.json", packBytes); err != nil {
@@ -143,16 +170,28 @@ func LoadAndValidatePack(packDir string) (*LoadedPack, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read pack.json: %w", err)
 	}
+	reg, err := contracts.Registry()
+	if err != nil {
+		return nil, err
+	}
+	packC, err := reg.Open(packBytes, "pack")
+	if err != nil {
+		return nil, fmt.Errorf("pack.json: %w", err)
+	}
 	var meta model.Pack
-	if err := v0.Decode(packBytes, "pack.schema.json", &meta); err != nil {
+	if err := packC.Decode("pack.schema.json", packBytes, &meta); err != nil {
 		return nil, fmt.Errorf("invalid pack.json: %w", err)
 	}
-	if meta.SchemaSHA256 != v0.SchemaSHA256() {
-		return nil, fmt.Errorf("pack schema_sha256 %s does not match embedded %s", meta.SchemaSHA256, v0.SchemaSHA256())
+	if _, err := reg.ResolveInput(packC, meta.Comparator, "comparator"); err != nil {
+		return nil, fmt.Errorf("pack.json comparator: %w", err)
 	}
 
 	fileMap := make(map[string]model.PackFile, len(meta.Files))
 	var actualInputBytes int64
+	// casesBytes are the cases.ndjson bytes verified against pack.json. They
+	// are parsed as read here, never re-read, so the expectations evaluated
+	// are the ones the recorded digest covers.
+	var casesBytes []byte
 	for _, f := range meta.Files {
 		if _, dup := fileMap[f.Path]; dup {
 			return nil, fmt.Errorf("duplicate file entry %q in pack.json", f.Path)
@@ -163,7 +202,7 @@ func LoadAndValidatePack(packDir string) (*LoadedPack, error) {
 			}
 			actualInputBytes += f.Bytes
 		}
-		raw, err := readRootFile(root, f.Path)
+		raw, err := readPackFile(root, f.Path)
 		if err != nil {
 			return nil, fmt.Errorf("read pack file %q: %w", f.Path, err)
 		}
@@ -173,6 +212,9 @@ func LoadAndValidatePack(packDir string) (*LoadedPack, error) {
 		gotSHA := sha256Hex(raw)
 		if gotSHA != f.SHA256 {
 			return nil, fmt.Errorf("pack file %q sha256 mismatch: got %s, want %s", f.Path, gotSHA, f.SHA256)
+		}
+		if f.Path == "cases.ndjson" {
+			casesBytes = raw
 		}
 		fileMap[f.Path] = f
 	}
@@ -185,11 +227,7 @@ func LoadAndValidatePack(packDir string) (*LoadedPack, error) {
 		return nil, fmt.Errorf("pack.json total_input_bytes %d does not match sum of input files %d", meta.TotalInputBytes, actualInputBytes)
 	}
 
-	casesBytes, err := readRootFile(root, "cases.ndjson")
-	if err != nil {
-		return nil, fmt.Errorf("read cases.ndjson: %w", err)
-	}
-	cases, err := ParseCasesNDJSON(casesBytes)
+	cases, err := ParseCasesNDJSON(packC, casesBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -214,8 +252,10 @@ func LoadAndValidatePack(packDir string) (*LoadedPack, error) {
 	}, nil
 }
 
-// ParseCasesNDJSON parses and validates cases.ndjson bytes.
-func ParseCasesNDJSON(data []byte) ([]model.PackCase, error) {
+// ParseCasesNDJSON parses cases.ndjson bytes, decoding each line strictly
+// under the pack contract's case schema, then checks each case's semantic
+// invariants and case_id uniqueness.
+func ParseCasesNDJSON(packC *contract.Contract, data []byte) ([]model.PackCase, error) {
 	trimmed := bytes.TrimRight(data, "\r\n")
 	if len(trimmed) == 0 {
 		return nil, fmt.Errorf("cases.ndjson is empty")
@@ -225,14 +265,8 @@ func ParseCasesNDJSON(data []byte) ([]model.PackCase, error) {
 	seen := make(map[string]struct{}, len(lines))
 	for i, line := range lines {
 		var c model.PackCase
-		dec := json.NewDecoder(bytes.NewReader(line))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&c); err != nil {
-			return nil, fmt.Errorf("decode cases.ndjson line %d: %w", i+1, err)
-		}
-		var extra any
-		if err := dec.Decode(&extra); err != io.EOF {
-			return nil, fmt.Errorf("trailing JSON on cases.ndjson line %d", i+1)
+		if err := packC.Decode("case.schema.json", line, &c); err != nil {
+			return nil, fmt.Errorf("cases.ndjson line %d: %w", i+1, err)
 		}
 		if err := ValidateCase(c); err != nil {
 			return nil, fmt.Errorf("invalid case on line %d (%s): %w", i+1, c.CaseID, err)
@@ -286,10 +320,11 @@ func ValidateCase(c model.PackCase) error {
 	return nil
 }
 
+// validateRelativeInputPath accepts a clean slash-separated path under
+// inputs/ with no ".." and no backslash, on every platform.
 func validateRelativeInputPath(p string) error {
-	clean := filepath.ToSlash(filepath.Clean(p))
-	if clean != p || !strings.HasPrefix(p, "inputs/") || strings.Contains(p, "..") {
-		return fmt.Errorf("input path %q must be a clean relative path under inputs/", p)
+	if strings.ContainsRune(p, '\\') || path.Clean(p) != p || !strings.HasPrefix(p, "inputs/") || strings.Contains(p, "..") {
+		return fmt.Errorf("input path %q must be a clean slash-separated relative path under inputs/", p)
 	}
 	return nil
 }
@@ -338,6 +373,10 @@ func mkdirAllInRoot(root *os.Root, relDir string) error {
 	}
 	return nil
 }
+
+// readPackFile reads each file listed in pack.json; tests replace it to
+// count reads.
+var readPackFile = readRootFile
 
 func readRootFile(root *os.Root, relPath string) ([]byte, error) {
 	f, err := root.Open(relPath)

@@ -45,7 +45,7 @@ type Response struct {
 	SubjectVersion string   `json:"subject_version,omitempty"`
 	Status         string   `json:"status"`
 	OutputSHA256   string   `json:"output_sha256,omitempty"`
-	OutputBytes    int64    `json:"output_bytes,omitempty"`
+	OutputBytes    *int64   `json:"output_bytes,omitempty"`
 	DocumentCount  int      `json:"document_count,omitempty"`
 	EventCount     int      `json:"event_count,omitempty"`
 	CanonicalValue string   `json:"canonical_value,omitempty"`
@@ -221,11 +221,20 @@ func (c *Client) Metadata() (model.SubjectMetadata, error) {
 		Formats:        append([]string{}, h.Formats...),
 		Operations:     append([]string{}, h.Operations...),
 		DriverSHA256:   c.DriverSHA256,
+		DriverProtocol: h.Version,
 	}, nil
 }
 
-// ExecuteCase runs a single PackCase against the subject driver inside the containment supervisor.
+// ExecuteCase runs a single PackCase against the subject driver inside the
+// containment supervisor. The input bytes must be the case's input: their
+// length and SHA-256 are checked against the case before execution, so the
+// observation's input digest describes the bytes the subject received.
 func (c *Client) ExecuteCase(ctx context.Context, pc model.PackCase, inputBytes []byte) (model.Observation, error) {
+	sum := sha256.Sum256(inputBytes)
+	if int64(len(inputBytes)) != pc.InputBytes || hex.EncodeToString(sum[:]) != pc.InputSHA256 {
+		return model.Observation{}, fmt.Errorf("case %q input changed since the pack was validated: %d bytes, sha256 %s; case records %d bytes, sha256 %s",
+			pc.CaseID, len(inputBytes), hex.EncodeToString(sum[:]), pc.InputBytes, pc.InputSHA256)
+	}
 	req := Request{
 		Version:     ProtocolVersion,
 		CaseID:      pc.CaseID,
@@ -269,7 +278,6 @@ func (c *Client) ExecuteCase(ctx context.Context, pc model.PackCase, inputBytes 
 	}
 
 	obs := model.Observation{
-		Version:      model.Version,
 		CaseID:       pc.CaseID,
 		Subject:      c.Name,
 		Role:         c.Role,
@@ -277,7 +285,7 @@ func (c *Client) ExecuteCase(ctx context.Context, pc model.PackCase, inputBytes 
 		InputSHA256:  pc.InputSHA256,
 		InputBytes:   pc.InputBytes,
 		DurationNs:   res.DurationNs,
-		PeakRSSBytes: res.PeakRSSBytes,
+		PeakRSSBytes: peakRSS(res),
 		ExitCode:     res.ExitCode,
 		Signal:       res.Signal,
 	}
@@ -334,6 +342,14 @@ func (c *Client) ExecuteCase(ctx context.Context, pc model.PackCase, inputBytes 
 		return obs, nil
 	}
 
+	if resp.OutputBytes != nil && *resp.OutputBytes < int64(len(resp.CanonicalValue)) {
+		// The canonical value is output the driver returned; a smaller
+		// reported size contradicts it.
+		obs.Status = "protocol_error"
+		obs.ErrorCode = "output_bytes_below_value"
+		return obs, nil
+	}
+
 	obs.Status = resp.Status
 	obs.CanonicalValue = resp.CanonicalValue
 	obs.OutputSHA256 = resp.OutputSHA256
@@ -341,10 +357,7 @@ func (c *Client) ExecuteCase(ctx context.Context, pc model.PackCase, inputBytes 
 		sum := sha256.Sum256([]byte(resp.CanonicalValue))
 		obs.OutputSHA256 = hex.EncodeToString(sum[:])
 	}
-	obs.OutputBytes = resp.OutputBytes
-	if obs.OutputBytes == 0 && resp.CanonicalValue != "" {
-		obs.OutputBytes = int64(len(resp.CanonicalValue))
-	}
+	obs.OutputBytes = responseOutputBytes(resp)
 	obs.DocumentCount = resp.DocumentCount
 	obs.EventCount = resp.EventCount
 	obs.ErrorPhase = resp.ErrorPhase
@@ -426,4 +439,31 @@ func hashFileInto(h hash.Hash, path string) bool {
 		return false
 	}
 	return true
+}
+
+// peakRSS returns the measured peak RSS, or nil when the platform did not
+// report one. An unmeasured value is never recorded as zero.
+func peakRSS(res *containment.Result) *int64 {
+	if !res.PeakRSSMeasured {
+		return nil
+	}
+	v := res.PeakRSSBytes
+	return &v
+}
+
+// responseOutputBytes is the output size a response establishes: the size the
+// driver reported, else the length of the canonical value it returned. An
+// answer that produced no output (a refusal, an error or unsupported) has
+// size zero. An accepted answer with neither is unmeasured (nil), never zero.
+func responseOutputBytes(resp Response) *int64 {
+	var n int64
+	switch {
+	case resp.OutputBytes != nil:
+		n = *resp.OutputBytes
+	case resp.CanonicalValue != "":
+		n = int64(len(resp.CanonicalValue))
+	case resp.Status == "ok":
+		return nil
+	}
+	return &n
 }

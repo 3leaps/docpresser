@@ -86,7 +86,7 @@ func Run(ctx context.Context, opts Options) (*model.RunManifest, error) {
 		runID = fmt.Sprintf("run-%s-%d", profile, time.Now().UTC().Unix())
 	}
 
-	rec, err := evidence.NewRecorder(opts.OutDir, runID, profile, loaded.PackSHA256, metas)
+	rec, err := evidence.NewRecorder(opts.OutDir, runID, profile, model.BoundInput{SHA256: loaded.PackSHA256, Contract: loaded.Pack.Contract}, driver.ProtocolVersion, metas)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.3leaps.dev/docpresser/sample/1/root.schema.json",
+  "$ref": "#/$defs/a%2Fproperties/default",
+  "$defs": {
+    "a": {
+      "properties": {
+        "default": true
+      }
+    },
+    "a/properties": {
+      "default": {
+        "minimum": 10,
+        "minimum": 0
+      }
+    }
+  }
+}

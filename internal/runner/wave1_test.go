@@ -127,7 +127,7 @@ func TestWave1Profiles_EndToEndQualification(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Verify(diabolical-containment) failed: %v", err)
 		}
-		if report.Verdict != "pass" || report.Containment.Verdict != "refused_bounded" || report.Containment.RefusedBounded != 3 {
+		if report.Verdict != "pass" || report.Containment.Verdict != boundedContainmentVerdict() || report.Containment.RefusedBounded != 3 {
 			t.Fatalf("unexpected diabolical report: verdict=%s containment=%+v findings=%+v",
 				report.Verdict, report.Containment, report.Findings)
 		}

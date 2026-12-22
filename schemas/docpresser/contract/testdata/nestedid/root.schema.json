@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.3leaps.dev/docpresser/sample/1/root.schema.json",
+  "properties": {
+    "x": {
+      "$id": "https://json-schema.org/draft/2020-12/",
+      "$ref": "schema"
+    }
+  }
+}

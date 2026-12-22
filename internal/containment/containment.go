@@ -32,16 +32,19 @@ type Spec struct {
 
 // Result captures the outcome and telemetry of a contained subprocess execution.
 type Result struct {
-	Stdout         []byte
-	Stderr         []byte
-	ExitCode       int
-	Signal         string
-	DurationNs     int64
-	PeakRSSBytes   int64
-	TimedOut       bool
-	OOMKilled      bool
-	Crashed        bool
-	OutputExceeded bool
+	Stdout     []byte
+	Stderr     []byte
+	ExitCode   int
+	Signal     string
+	DurationNs int64
+	// PeakRSSBytes is the peak resident set size when PeakRSSMeasured is
+	// true. Some platforms do not report it; then both are zero.
+	PeakRSSBytes    int64
+	PeakRSSMeasured bool
+	TimedOut        bool
+	OOMKilled       bool
+	Crashed         bool
+	OutputExceeded  bool
 }
 
 type boundedBuffer struct {
@@ -119,8 +122,9 @@ func Run(ctx context.Context, spec Spec) (*Result, error) {
 		OutputExceeded: stdoutBuf.exceeded,
 	}
 
-	peakRSS, sigName := extractProcessTelemetry(cmd.ProcessState)
+	peakRSS, rssMeasured, sigName := extractProcessTelemetry(cmd.ProcessState)
 	res.PeakRSSBytes = peakRSS
+	res.PeakRSSMeasured = rssMeasured
 	res.Signal = sigName
 
 	if cmd.ProcessState != nil {

@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.3leaps.dev/docpresser/sample/1/root.schema.json",
+  "$ID": "https://example.invalid/foreign.schema.json",
+  "type": "object"
+}

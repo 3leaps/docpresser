@@ -45,8 +45,8 @@ func TestOfflineCLICommands_GenerateValidateVerifySummarize(t *testing.T) {
 		t.Fatalf("unexpected validate output: %s", buf.String())
 	}
 
-	validSpecPack := filepath.Join("..", "..", "corpus", "v0", "valid-smoke", "pack")
-	validSpecRun := filepath.Join("..", "..", "corpus", "v0", "valid-smoke", "run")
+	validSpecPack := filepath.Join("..", "..", "corpus", "v1", "valid-smoke", "pack")
+	validSpecRun := filepath.Join("..", "..", "corpus", "v1", "valid-smoke", "run")
 
 	buf.Reset()
 	rootCmd.SetArgs([]string{"verify", "--run", validSpecRun, "--pack", validSpecPack})

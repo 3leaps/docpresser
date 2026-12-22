@@ -14,3 +14,4 @@ exclude:
   - dist/**
   - bin/**
   - corpus/v0/**
+  - corpus/v1/**

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/3leaps/docpresser/internal/containment"
 	"github.com/3leaps/docpresser/internal/model"
 	"github.com/3leaps/docpresser/internal/oracle"
 	"github.com/3leaps/docpresser/internal/pack"
@@ -146,8 +147,18 @@ func TestRunnerAndOracle_FaultDriverEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("oracle.Verify failed: %v", err)
 	}
-	if report.Verdict != "pass" || report.Containment.Verdict != "refused_bounded" {
+	if report.Verdict != "pass" || report.Containment.Verdict != boundedContainmentVerdict() {
 		t.Fatalf("unexpected report on clean+bounded run: verdict=%s containment=%s findings=%+v",
 			report.Verdict, report.Containment.Verdict, report.Findings)
 	}
+}
+
+// boundedContainmentVerdict is the containment verdict of a run whose
+// budgeted cases were all refused: refused_bounded where peak RSS is
+// measured, inconclusive where an RSS budget cannot be checked.
+func boundedContainmentVerdict() string {
+	if containment.PeakRSSReported {
+		return "refused_bounded"
+	}
+	return "inconclusive"
 }
