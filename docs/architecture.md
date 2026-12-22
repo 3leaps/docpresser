@@ -1,6 +1,6 @@
 # Architecture
 
-Status: target design. Version 0.2.5 implements part of it: drivers run as
+Version 0.3.0 runs subject drivers as
 separate processes with a wall-clock timeout, a temporary working directory, a
 scrubbed environment, and capped output; on Unix the process group is
 terminated on timeout and peak memory is measured after exit (on Linux the

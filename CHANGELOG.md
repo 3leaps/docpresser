@@ -2,10 +2,12 @@
 
 ## [Unreleased]
 
-- The YAML drivers support repeated in-process loads of generated workloads. The standalone comparison records per-load durations, verified value digests, throughput quartiles and peak child RSS. Go, Rust and native TypeScript use yamlprims 0.5.0.
+## [0.3.0] - 2026-12-22
 
-- `docpresser version` and `envinfo` print the version that run evidence records: the link-time version when set, otherwise the module version Go recorded for the binary. A binary built by `go install github.com/3leaps/docpresser/cmd/docpresser@<version>` now reports that version instead of `dev`.
-- Artifacts record contract identities. `pack.json`, `run-manifest.json` and verification reports carry `contract: {id, sha256}` in place of `version` and `schema_sha256`; ids have the form `docpresser.<component>/<revision>` and the digest covers the contract's schema assets and, for `pack` and `comparator`, the normative semantic vectors that pin the case reading and comparison rules encoded in Go. A pack also records the comparator contract its expectations target. A run manifest binds the pack by digest and contract, binds the observations by digest, count and contract, and records the driver protocol for the run and for each subject. A report records each input's digest and contract as read, the comparator contract and the verifier build; a digest or contract is omitted when the input could not be read. Observation records no longer carry a version.
+- **Breaking change.** Use v0.2.5 to verify existing v0.2.x evidence. For v0.3.0, generate or bind a new pack and rerun the subjects.
+- The YAML drivers support repeated in-process loads of generated workloads. The standalone comparison records per-load durations, verified value digests, throughput quartiles and peak child RSS. Go, Rust and native TypeScript use yamlprims 0.5.0.
+- `docpresser version` and `envinfo` print the version that run evidence records: the link-time version when set, otherwise the module version Go recorded for the binary. A binary built by `go install github.com/3leaps/docpresser/cmd/docpresser@v0.3.0` now reports that version instead of `dev`.
+- Artifacts record contract identities. `pack.json`, `run-manifest.json` and verification reports carry `contract: {id, sha256}` in place of `version` and `schema_sha256`; ids include a component and revision, such as `docpresser.pack/1`, and the digest covers the contract's schema assets and, for `pack` and `comparator`, the normative semantic vectors that pin the case reading and comparison rules encoded in Go. A pack also records the comparator contract its expectations target. A run manifest binds the pack by digest and contract, binds the observations by digest, count and contract, and records the driver protocol for the run and for each subject. A report records each input's digest and contract as read, the comparator contract and the verifier build; a digest or contract is omitted when the input could not be read. Observation records no longer carry a version.
 - Readers resolve each artifact's contract in a fixed registry and refuse an unknown contract, a digest that differs from the registry's, or a contract of another component. Artifacts written before contract identities are refused as `contract_legacy_v0`, naming the release that verifies them (v0.2.5 for the v0.2.x schemas).
 - Artifacts are decoded strictly: invalid UTF-8, escaped unpaired surrogates, a repeated member name at any depth, data after the value, a member name that matches a field only when case is ignored, `null` for a field that cannot hold it, and a non-zero number that a float field would hold as zero are refused. Case records in `cases.ndjson` are validated against a schema for the first time.
 - Case `input_path` values must not contain a backslash, on every platform.
@@ -71,7 +73,8 @@
 - Add out-of-process containment supervision, line-delimited JSON driver execution, and schema-validated NDJSON evidence recording.
 - Add the independent four-axis verifier (`correctness`, `containment`, `migration_divergence`, `telemetry`), summary reporting, and Wave 1 YAML/JSON subject drivers.
 
-[Unreleased]: https://github.com/3leaps/docpresser/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/3leaps/docpresser/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/3leaps/docpresser/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/3leaps/docpresser/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/3leaps/docpresser/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/3leaps/docpresser/compare/v0.2.2...v0.2.3
