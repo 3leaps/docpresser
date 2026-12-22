@@ -3,14 +3,18 @@
 Qualification and synthetic-workload harness for structured documents. YAML and
 JSON (I-JSON/JCS) today; XML, XHTML, SVG, OOXML and PDF planned.
 
-**Status: experimental (v0.2.5).** Version 0.2.5 implements the first wave:
-deterministic pack generation, `structcorpus` binding and pack validation,
-out-of-process driver execution under containment supervision with NDJSON
-evidence recording, the independent verifier and summary reports, and YAML and
-JSON (including I-JSON and JCS) subject drivers. XML, XHTML, SVG, text
-extraction, OOXML, and PDF profiles are planned for later waves. Releases are
-source-only signed tags; no binaries are published. Commands, schemas, and
-evidence formats may change before 1.0.
+**Experimental release v0.3.0**
+
+Docpresser generates deterministic workloads or binds a pack from
+`structcorpus`. It runs subject drivers in separate processes, records
+NDJSON evidence and independently verifies results against the pack.
+Releases are source-only signed tags. Commands, schemas and evidence
+formats may change before 1.0.
+
+**Upgrading from v0.2.x.** Keep v0.2.5 available to verify existing v0.2.x
+evidence. Version 0.3.0 requires versioned artifact contracts and rejects
+legacy packs and run manifests. Generate or bind a new pack and rerun the
+subjects to produce evidence for v0.3.0.
 
 Run manifests written by 0.1.0 record a fixed placeholder in
 `subjects[].version`; it does not identify the subject's version. Later
@@ -34,6 +38,14 @@ composite score:
   merge keys), reported without treating an incumbent engine as the format oracle.
 - **Telemetry:** throughput, latency percentiles, peak physical RSS, and memory
   amplification ratios tied to recorded binary, toolchain, and host facts.
+
+## Compare YAML loaders
+
+[Run the YAML load comparison](experiments/yaml-load/README.md) to measure
+eight engines on deployment lists, nested API descriptions and wide
+configuration maps. The standalone experiment checks loaded values and
+reports throughput, variation and peak child memory. Use the separate
+containment workflow for malformed or hostile inputs.
 
 ## Documentation
 

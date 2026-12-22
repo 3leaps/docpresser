@@ -77,7 +77,7 @@ func newValidateCmd() *cobra.Command {
 
 	c := &cobra.Command{
 		Use:   "validate",
-		Short: "Validate a bound or generated pack directory against docpresser/v0 schemas and digests",
+		Short: "Check a bound or generated pack against its declared contracts and file digests",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if packDir == "" {
 				return commandFailure(foundry.ExitInvalidArgument, fmt.Errorf("--pack is required"))
