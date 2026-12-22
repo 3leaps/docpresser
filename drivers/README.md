@@ -14,6 +14,8 @@ Each directory under `drivers/` is an **independent, standalone subject driver**
 | `drivers/node-yaml/`       | `node-yaml`                                                                            | Baseline | Node.js (`js-yaml`, required / native JCS)                                                                  | `node drivers/node-yaml/driver.mjs`                                      |
 | `drivers/js-host/`         | `baseline-jcs`, `canonprims-ts`, `yamlprims-ts` (bundled); others by adapter directory | Baseline | JavaScript ES-module subject under `node`, `deno`, `bun`, a CSP browser page or a workerd isolate (`--env`) | `node drivers/js-host/driver.mjs --subject baseline-jcs --env node`      |
 
+The eight YAML load subjects also support a standalone [repeat-load benchmark](../experiments/yaml-load/README.md) on generated inputs.
+
 ## Wire Protocol (`docpresser-driver/v0`)
 
 1. **Handshake (`--docpresser-handshake`):**

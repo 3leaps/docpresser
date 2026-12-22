@@ -293,9 +293,9 @@ checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 
 [[package]]
 name = "yamlprims"
-version = "0.3.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9110155b4c4e65c53c2f1f7e074ead3c842642c855295a6f41bc705e4c35811e"
+checksum = "c9722fcdc6c86e85d948f919e875aaa18cbee5a751900e20626473ff8322dd90"
 dependencies = [
  "granit-parser",
  "serde",

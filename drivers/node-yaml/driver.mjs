@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PROTOCOL_VERSION = "docpresser-driver/v0";
+const BENCH_MAX_INPUT_BYTES = 8 * 1024 * 1024;
 
 // engine is { ok: true, api, version } for a loaded js-yaml, or
 // { ok: false, error } with whatever value the load threw (which may be falsy).
@@ -26,13 +27,13 @@ function describeError(err) {
 	}
 }
 
-function packageVersion(entryPath) {
+function packageVersion(entryPath, name = "js-yaml") {
 	let dir = path.dirname(entryPath);
 	for (;;) {
 		const candidate = path.join(dir, "package.json");
 		if (fs.existsSync(candidate)) {
 			const pkg = JSON.parse(fs.readFileSync(candidate, "utf8"));
-			if (pkg.name === "js-yaml" && typeof pkg.version === "string") {
+			if (pkg.name === name && typeof pkg.version === "string") {
 				return pkg.version;
 			}
 		}
@@ -97,6 +98,181 @@ function canonicalizeJCSValue(val) {
 	throw new Error("unsupported_jcs_type");
 }
 
+function parseBenchCount(raw, name, lower, upper) {
+	if (!/^(0|[1-9][0-9]*)$/.test(raw)) {
+		throw new Error(`${name} must be an integer`);
+	}
+	const value = Number(raw);
+	if (!Number.isSafeInteger(value) || value < lower || value > upper) {
+		throw new Error(`${name} must be in ${lower}..=${upper}`);
+	}
+	return value;
+}
+
+function validateBenchString(value) {
+	for (const ch of value) {
+		const code = ch.codePointAt(0);
+		if (code !== 10 && (code < 32 || code > 126)) {
+			throw new Error("benchmark strings must be plain ASCII");
+		}
+	}
+	if (value.includes("<") || value.includes(">")) {
+		throw new Error("benchmark strings must not contain HTML delimiters");
+	}
+}
+
+function normalizedBenchJson(value, ancestors = new Set()) {
+	if (value === null || typeof value === "boolean") {
+		return JSON.stringify(value);
+	}
+	if (typeof value === "number") {
+		if (!Number.isSafeInteger(value)) {
+			throw new Error("benchmark numbers must be small integers");
+		}
+		return JSON.stringify(value);
+	}
+	if (typeof value === "string") {
+		validateBenchString(value);
+		return JSON.stringify(value);
+	}
+	if (Array.isArray(value)) {
+		if (ancestors.has(value)) {
+			throw new Error("benchmark values must not contain aliases or cycles");
+		}
+		ancestors.add(value);
+		try {
+			return `[${value.map((item) => normalizedBenchJson(item, ancestors)).join(",")}]`;
+		} finally {
+			ancestors.delete(value);
+		}
+	}
+	if (typeof value === "object") {
+		if (ancestors.has(value)) {
+			throw new Error("benchmark values must not contain aliases or cycles");
+		}
+		ancestors.add(value);
+		try {
+			const keys = Object.keys(value).sort();
+			return `{${keys
+				.map((key) => {
+					validateBenchString(key);
+					return `${JSON.stringify(key)}:${normalizedBenchJson(value[key], ancestors)}`;
+				})
+				.join(",")}}`;
+		} finally {
+			ancestors.delete(value);
+		}
+	}
+	throw new Error("benchmark fixture has an unsupported value type");
+}
+
+function benchDigest(value) {
+	const normalized = normalizedBenchJson(value);
+	return crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
+}
+
+function readBoundedStdin(maxBytes) {
+	const chunks = [];
+	let total = 0;
+	const scratch = Buffer.allocUnsafe(Math.min(65536, maxBytes + 1));
+	for (;;) {
+		const remaining = maxBytes + 1 - total;
+		if (remaining === 0) {
+			break;
+		}
+		const read = fs.readSync(
+			0,
+			scratch,
+			0,
+			Math.min(scratch.length, remaining),
+			null,
+		);
+		if (read === 0) {
+			break;
+		}
+		chunks.push(Buffer.from(scratch.subarray(0, read)));
+		total += read;
+	}
+	if (total > maxBytes) {
+		throw new Error(`benchmark input must be in 1..=${maxBytes} bytes`);
+	}
+	return Buffer.concat(chunks, total);
+}
+
+async function runBenchLoad(args) {
+	const benchAt = args.indexOf("--bench-load");
+	if (benchAt === -1) {
+		return null;
+	}
+	const native =
+		benchAt === 2 && args[0] === "--engine" && args[1] === "yamlprims-ts";
+	if ((!native && benchAt !== 0) || benchAt + 3 !== args.length) {
+		throw new Error("--bench-load requires WARMUPS ITERATIONS");
+	}
+	const warmups = parseBenchCount(args[benchAt + 1], "warmups", 0, 10);
+	const iterations = parseBenchCount(args[benchAt + 2], "iterations", 1, 100);
+	const input = readBoundedStdin(BENCH_MAX_INPUT_BYTES);
+	if (input.length < 1) {
+		throw new Error(
+			`benchmark input must be in 1..=${BENCH_MAX_INPUT_BYTES} bytes`,
+		);
+	}
+	let load, project, version;
+	if (native) {
+		const api = await import("@3leaps/yamlprims");
+		const pin = packageVersion(
+			fileURLToPath(import.meta.resolve("@3leaps/yamlprims")),
+			"@3leaps/yamlprims",
+		);
+		if (pin !== "0.5.0") throw new Error("expected @3leaps/yamlprims 0.5.0");
+		version = `@3leaps/yamlprims ${pin} (node ${process.version})`;
+		load = () => api.loadBytes(input);
+		project = (doc) => api.toPlain(doc.root);
+	} else {
+		engine = await loadEngine();
+		if (!engine.ok) throw engine.error;
+		const text = new TextDecoder("utf-8", { fatal: true }).decode(input);
+		version = subjectVersion();
+		load = () => engine.api.loadAll(text);
+		project = (docs) => {
+			if (docs.length !== 1)
+				throw new Error(
+					"benchmark input must contain exactly one YAML document",
+				);
+			return docs[0];
+		};
+	}
+	let expectedDigest = null;
+	const samples = [];
+	for (let index = 0; index < warmups + iterations; index += 1) {
+		const start = process.hrtime.bigint();
+		let docs = load();
+		const elapsed = process.hrtime.bigint() - start;
+		let value = project(docs);
+		const digest = benchDigest(value);
+		if (expectedDigest === null) {
+			expectedDigest = digest;
+		} else if (digest !== expectedDigest) {
+			throw new Error(
+				"benchmark iterations produced inconsistent semantic values",
+			);
+		}
+		if (index >= warmups) {
+			if (elapsed <= 0n) {
+				throw new Error("benchmark clock did not produce a positive sample");
+			}
+			samples.push(Number(elapsed));
+		}
+		value = undefined;
+		docs = undefined;
+	}
+	return {
+		samples_ns: samples,
+		sha256: expectedDigest,
+		version,
+	};
+}
+
 function floatBitsHex(val) {
 	if (Number.isNaN(val)) {
 		return "7ff8000000000000";
@@ -136,8 +312,21 @@ function toNotation(val) {
 }
 
 async function main() {
-	engine = await loadEngine();
 	const args = process.argv.slice(2);
+	if (args.includes("--bench-load")) {
+		try {
+			const result = await runBenchLoad(args);
+			process.stdout.write(JSON.stringify(result) + "\n");
+		} catch (error) {
+			process.stderr.write(
+				`node-yaml driver: benchmark failed: ${describeError(error)}\n`,
+			);
+			process.exitCode = 2;
+		}
+		return;
+	}
+
+	engine = await loadEngine();
 	if (args.includes("--docpresser-handshake")) {
 		if (!engine.ok) {
 			const reason = describeError(engine.error).split("\n")[0];
@@ -158,7 +347,6 @@ async function main() {
 		process.stdout.write(JSON.stringify(resp) + "\n");
 		return;
 	}
-
 	const rawReq = fs.readFileSync(0, "utf8");
 	const req = JSON.parse(rawReq);
 	const caseId = req.case_id || "";
